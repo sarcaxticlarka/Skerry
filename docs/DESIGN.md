@@ -1,0 +1,88 @@
+# How Skerry is designed
+
+What was decided, and why. For running the game and adding to it, see the [README](../README.md).
+
+## Choices
+
+| Choice | Reason |
+| --- | --- |
+| Vite, TypeScript and three.js in the browser, plus `ws` on the optional server | No React: menus are small, and nothing should re-render during play |
+| One physics model per genre | A car, a jumping person and a swinging crate need different things |
+| Physics on the main thread | A second of racing with eight cars costs about 2 ms of work. A worker would add delay and save nothing |
+| `localStorage`, not IndexedDB | The save is a few kilobytes, and a finished write survives the tab closing at once |
+| Models, sound and textures made in code | Nothing to download, and one look for everything |
+
+### Physics
+
+- **Washboard**, 240 steps a second. Rigid body on four sprung wheels. Each tyre shares its grip between turning and driving, so braking hard costs steering. Every surface has its own grip and slide.
+- **Lamplighter**, 120 steps a second. Not a rigid body: jumping has to feel exact. Jump height follows how long you hold, with short grace periods for late and early presses.
+- **Deadweight**, 120 steps a second. Rigid boxes and barrels that stack, a rope that swings, and a boat that floats by the water it pushes aside, so a badly placed load really tips it.
+- **Headwind**, 240 steps a second. A racing car deep enough to learn, on a keyboard or a pad:
+  - A sprung body on four wheels, so braking dives, turning leans, and kerbs and concrete joints unsettle the car.
+  - Downforce that grows with the square of speed: fast corners reward commitment, slow ones don't.
+  - Tyres with a grip peak, a surface and a core temperature, wear, and dirt picked up off the road.
+  - Slipstream on the straights, and less downforce behind another car in corners.
+  - A battery to spend and refill, a rear wing that opens, a gearbox, and damage to the front wing and steering.
+  - Driving aids that can each be turned down or off. Rivals use the same car and the same physics.
+
+### Look
+
+Maritime signal flags: flat red, yellow, blue, white and ink, with square corners. Bowlby One for names and numbers, like paint on a hull, and Familjen Grotesk for everything else. The menu is the island itself.
+
+## Version 2: Headwind
+
+The aim was a game to come back to, not only one to finish.
+
+| Question | Answer |
+| --- | --- |
+| Why start? | No account, no download. The first race is three laps with every aid on |
+| Why come back tomorrow? | One new lap a day, the same for everyone, with a streak |
+| Why stay for weeks? | An endless season that follows the driver's level and builds circuits around their weak spots |
+| What is there to earn? | Points buy places, roads, paint and parts; badges mark things worth telling a friend |
+| Why bring friends? | One keyboard for two, or a four-letter code for up to eight |
+| Is it fair? | Parts never count in time trials, the daily lap or with other people. Less help from the car pays more |
+
+What was left out on purpose: paid currency, loot boxes, timers that make you wait, and adverts. The points already give a place to add cosmetic sales later, without touching fairness.
+
+### Keeping laptops cool
+
+- Frames are capped at 60 a second, or 30 by choice. On a fast screen Auto goes up to 120 only when plugged in and the graphics chip has time to spare, and drops back for good in that level if it hasn't. Menus settle to 30.
+- Where the browser can time the graphics chip, quality steps down if frames use too much of it, not only when they arrive late.
+- A race is about 35 to 50 draw calls, and nothing is drawn while a pause or result card is up, or the tab is hidden.
+- Low quality has no shadows, fewer trees and one pixel per pixel.
+
+### How it can grow
+
+| Later | Where it goes |
+| --- | --- |
+| Accounts | A class behind `Identity` in `src/services/`. The save is already merged field by field, so two devices can be joined |
+| World leaderboards | A class behind `Leaderboards`. Laps can be checked on the server by replaying them |
+| Matchmaking | The room server, by handing out codes to strangers of similar level |
+| More room servers | A shared store of which code lives where. Today it is one process with rooms in memory |
+| Seasons with rules of their own | `setup.ts`, which is data |
+
+## Version 3: smoother, and an open island
+
+The feedback on version 2 was that it looked good but didn't feel smooth. Measured first, then fixed:
+
+| What was wrong | What changed |
+| --- | --- |
+| Frames were spaced unevenly on fast screens | The loop follows the screen's own rhythm, and drawing blends between physics steps |
+| Cameras shook with the car | Each camera follows a smoothed path, with no jitter against what it follows |
+| Shadows crawled as the view moved | Shadows move in whole texels |
+| The dock's rope dropped its load in jerks | The rope pays out at the winch's speed and slows near the deck |
+| Levels started and ended with a hard cut | The title card lifts away, and results add themselves up |
+
+**Shore Leave** joins the games together: one island to walk, drive, sail and fly over, with errands, odd jobs that tighten the longer the run, things to find, and doors into the other four games. Its map is one height field read by both the physics and the picture, so what you see is what you hit.
+
+**An endless mode for every game.** The Long Road, the Long Stair and the Night Shift are made from the date, so everyone gets the same one that day. A bot or a solver checks what they are made of.
+
+**Headwind has pit stops.** In long races tyres wear enough that stopping is quicker than not, which a test checks. Rivals decide for themselves when to stop.
+
+## Next steps
+
+1. Watch new players on the first event and first round, and adjust difficulty. It was tuned with bots.
+2. Measure frame rate and heat on real low-end laptops and phones, then tune Low.
+3. Shared leaderboards, with laps checked on the server.
+4. More people and places on the open island, and driving it together online.
+5. Export and import a save as a file. Work offline after the first visit.
