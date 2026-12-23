@@ -21,7 +21,7 @@ import { ROAM_HZ, RoamSim, THERMALS, type Craft, type Loose, type RoamEvent } fr
 const HUBS = [[0.76, -0.33, 1.24], [-0.76, -0.33, 1.24], [0.76, -0.33, -1.2], [-0.76, -0.33, -1.2]];
 const UP = new THREE.Vector3(0, 1, 0), V = new THREE.Vector3(), W = new THREE.Vector3(), Q = new THREE.Quaternion(), O = new THREE.Object3D();
 const COATS = [0x23579b, 0xd8402f, 0xf2f1ea, 0x3d6b45, 0xe07a3c, 0x7a5c86, 0xf2b92c, 0x4c6167], CARS = [0xf2f1ea, 0x6f9fb0, 0x3d6b45, 0xd9b98a, 0xc9594a, 0x55606a];
-const DOORS: { game: string; name: string; x: number; z: number }[] = [{ game: "headwind", name: "Headwind", x: 222, z: -138 }, { game: "washboard", name: "Washboard", x: 66, z: 70 }, { game: "freewheel", name: "Freewheel", x: -152, z: -56 }, { game: "lamplighter", name: "Lamplighter", x: 102, z: -252 }, { game: "deadweight", name: "Deadweight", x: 302, z: 188 }];
+const DOORS: { game: string; name: string; x: number; z: number }[] = [{ game: "headwind", name: "Headwind", x: 222, z: -138 }, { game: "redline", name: "Redline", x: 128, z: -127 }, { game: "washboard", name: "Washboard", x: 66, z: 70 }, { game: "freewheel", name: "Freewheel", x: -152, z: -56 }, { game: "lamplighter", name: "Lamplighter", x: 102, z: -252 }, { game: "deadweight", name: "Deadweight", x: 302, z: 188 }];
 const SHED = { x: 158, z: 58 };
 const NIGHT_WATCH: Score = { bpm: 62, root: 110, chords: [[0, 3, 7, 14], [-4, 3, 8, 12], [-7, 0, 5, 8], [-5, 2, 5, 11]], pattern: "x.....x...x.....", density: 0.8, decay: 2.2, lead: "sine", pad: "sine" };
 const CEILIDH: Score = { bpm: 126, root: 146.8, chords: [[0, 4, 7, 12], [-5, 2, 7, 11], [-3, 0, 4, 9], [-7, 0, 5, 9]], pattern: "x.xx.xx.x.xx.xxx", density: 0.86, decay: 0.24, lead: "triangle", pad: "triangle" };

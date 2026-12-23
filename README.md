@@ -1,10 +1,11 @@
 # Skerry
 
-Six games on one small, wet, windy island. Runs in a browser, needs no account, saves on your device.
+Seven games on one small, wet, windy island. Runs in a browser, needs no account, saves on your device.
 
 | Game | What it is | Content |
 | --- | --- | --- |
 | **Shore Leave** | The whole island, open: walk, drive three cars, take a boat out or glide off the summit, and do jobs for the people who live there | 14 errands, endless odd jobs, hidden floats, jumps |
+| **Redline** | Road racing in fast cars, on island roads in sun, dusk, fog, rain and the dark. Six cars to buy, upgrade and paint, four levels of help, a rewind, a photo mode | 12 races, and the Gauntlet: one rival after another, on new roads every day |
 | **Headwind** | Open-wheel racing: career, endless season, a daily lap, free races, pit stops, two on one keyboard, up to eight online | 15 career events, then no end |
 | **Freewheel** | Mountain cycling, seen over the handlebars: down a ridge one wheel wide with air on both sides, under a town that hangs upside down, then up the zigzags on your own legs. Backflips, spins and more off the jumps | 15 levels, and the Long Climb: a new mountain with no top every day |
 | **Washboard** | Rally driving against the clock on gravel, sand, snow and wet tarmac. Drifts you can steer, nitro to earn and burn, three cars | 10 levels, the Drift Trial, and the Long Road: new roads every day |
@@ -44,17 +45,17 @@ It listens on port 8080, or whatever `PORT` says, and prints the addresses other
 
 ## Controls
 
-| | Shore Leave | Headwind | Freewheel | Washboard | Lamplighter | Deadweight |
-| --- | --- | --- | --- | --- | --- | --- |
-| Left / right (A, D) | Turn | Steer | Steer | Steer | Walk | Move the crane |
-| Up / down (W, S) | Go / brake or back | Accelerate / brake | Pedal / brake | Accelerate / brake | – / drop through planks | Raise / lower |
-| Space (K) | Jump, or drift | Battery boost | Hop. Again in the air: a trick | Drift | Jump. Hold in the air to float | Let go |
-| Q / E | E: take or give up a job, use a door | Gear down / up | Sprint (or Shift) | Nitro (or Shift) | | |
-| F | Get in or out | Open the wing | | | | |
-| X | | Call a pit stop, and choose tyres | | | | |
-| C | | Change camera | Over the bars, or from behind | | | |
-| R | Back to the road | Back to the road | Back to the path | Back to the road | Back to the last lamp | |
-| Esc (P) | Pause | Pause | Pause | Pause | Pause | Pause |
+|  | Shore Leave | Redline | Headwind | Freewheel | Washboard | Lamplighter | Deadweight |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Left / right (A, D) | Turn | Steer | Steer | Steer | Steer | Walk | Move the crane |
+| Up / down (W, S) | Go / brake or back | Accelerate / brake | Accelerate / brake | Pedal / brake | Accelerate / brake | – / drop through planks | Raise / lower |
+| Space (K) | Jump, or drift | Handbrake: tap in a bend to drift | Battery boost | Hop. Again in the air: a trick | Drift | Jump. Hold in the air to float | Let go |
+| Q / E | E: take or give up a job, use a door | Gear down / up, if you change your own | Gear down / up | Sprint (or Shift) | Nitro (or Shift) |  |  |
+| F | Get in or out |  | Open the wing |  |  |  |  |
+| X |  | Photo mode | Call a pit stop, and choose tyres |  |  |  |  |
+| C |  | Change camera | Change camera | Over the bars, or from behind |  |  |  |
+| R | Back to the road | Hold: wind time back | Back to the road | Back to the path | Back to the road | Back to the last lamp |  |
+| Esc (P) | Pause | Pause | Pause | Pause | Pause | Pause | Pause |
 
 Keys can be changed in Settings. Gamepads and touch screens work too. Settings also has the picture quality and a frame limit: 30 a second keeps a laptop coolest.
 
@@ -101,6 +102,22 @@ tests/        bots that play the games, plus save and room tests
 **The endless season** keeps a level for the driver from 1 to 100, moved by each result. Rivals are set to that level plus a little more every round. The game also measures where time is lost (slow corners, fast corners, braking, corner exits) and builds the next circuit around the worst. Rules tighten on a schedule: tyre wear, track limits, damage, then the driving aids go one by one.
 
 **Online rooms** agree on one starting moment. Each computer drives its own car and sends its position 20 times a second; the host's computer also drives the rivals, and if the host leaves the next person's takes them over. The server checks and passes messages on, and stores nothing.
+
+### Redline, file by file
+
+| File in `src/games/redline/` | What it does |
+| --- | --- |
+| `cars.ts` | The six cars, parts, prices, paints, driving help, and the rating that sorts cars into classes. Change the game's balance here |
+| `car.ts` | The car: suspension, tyres that heat and slide, engine, turbo, gearbox, water on the road |
+| `driver.ts` | Rivals, in the same car with only the wheel and pedals. Also plans the speeds the racing line shows |
+| `events.ts` | The twelve races and the Gauntlet |
+| `race.ts` | Start, laps, places, slipstream, contact, skill chains, weather, rewind |
+| `shapes.ts`, `body.ts` | What the cars look like: outlines turned into bodywork, and the paint |
+| `looks.ts`, `world.ts`, `textures.ts`, `post.ts` | Light for each hour, the land and road, drawn textures, and the camera's response: glow, exposure, speed blur |
+| `profile.ts`, `launch.ts`, `hub.ts`, `showroom.ts` | What is saved, how a race starts and ends, and the garage |
+| `hud.ts`, `index.ts` | What the driver sees and hears |
+
+To add a race, add a line to `EVENTS`. `npm test` drives a sample of them.
 
 ### Add a place, a road or a career event
 

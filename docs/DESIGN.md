@@ -116,6 +116,16 @@ The first people to play it online had four complaints. Each was reproduced with
 
 It is seen through the rider's eyes: hands on the bars, one worn line in the grass, somebody just ahead to catch. Five of the fifteen trails are ridge descents, where each side of the path is a cliff, a slope or a rock wall, and the first trail is one of them. Overskerry, a town that hangs upside down on arches over two of them, is there for scale. The head leans less than the bicycle, bumps move the hands more than the eyes, and **C** (or View on a phone) gives the view from behind, because first person makes some people ill. The Long Climb borrows only from the trails that go up.
 
+**Redline** is the seventh game: the fast road car, for people who want the big console racers. Headwind is about a season and its strategy; this is about one car you own, make better and show off.
+
+- **The car** runs at 240 steps a second with four sprung corners. Each tyre has a heat, a load and a slip angle past which it lets go; downforce, drivetrain and engine come from the car's own figures. Measured: 0 to 100 km/h in 7.2 s for the first car and 2.8 s for the last, 36 to 28 m to stop from 100, 0.95 to 1.46 g in a bend. A test holds them there.
+- **Help** is four settings, from one that catches every slide to none. Less help and quicker rivals pay more. A tap of the handbrake starts a drift that the help then holds at about 31 degrees.
+- **Rating and class.** One number from 100 to 999, worked out from power, weight, grip and top speed. Rivals' cars are matched to the player's, and a car too good for a race is held back to its limit, so buying the best car never makes a race pointless.
+- **Rewind** keeps 12 seconds of the whole race, rivals and weather too. It costs only the "clean win" mark: a crash should cost pride, not five minutes.
+- **Skill chains** pay for drifts, passes, slipstream and flat-out driving, and break on a hit. Being run into from behind doesn't count against anybody.
+- **The picture** is lit in real proportions (a sun, a sky, lamps) into a high-range image, then taken by a camera with a film curve, glow and blur at the edges at speed. One side of a small cube is drawn each frame so that the player's paint reflects what is really beside the road. Medium leaves the reflection out, Low the camera as well.
+- **Difficulty** was set with a crude keyboard player who brakes early, holds keys fully down and decides six times a second. In the first car it passes the first two races, which a test checks. In cars upgraded along the way it comes 2nd to 6th in the middle races and 6th to 8th in the last four, never rewinding: those are for somebody who has learnt the roads, or who sets the rivals to Calm.
+
 **More levels everywhere:** four more errands, three career events, four stages, three towers and four docks. New ones go at the end of each list. A player who had finished a game finds the next one open.
 
 ## Next steps

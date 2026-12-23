@@ -3,6 +3,7 @@ import { TRAILS } from "./climb/levels.ts";
 import { TOWERS } from "./lamp/levels.ts";
 import { CAREER } from "./gp/setup.ts";
 import { STAGES } from "./rally/levels.ts";
+import { EVENTS } from "./redline/events.ts";
 import { ERRAND_INFO } from "./roam/jobs.ts";
 import type { Choice, GameInfo, LevelInfo } from "./types.ts";
 
@@ -34,6 +35,16 @@ export const GAMES: GameInfo[] = [
     modes: [{ id: "free", name: "Roam the island", hint: "No clock. Odd jobs, ramps, hidden floats, and the way in to every other game" }],
     score: { bpm: 88, root: 130.8, chords: [[0, 4, 11, 14], [-3, 4, 7, 12], [-10, -3, 5, 9], [-5, 2, 5, 11]], pattern: "x..x.x..x.x...x.", density: 0.7, decay: 0.7, lead: "triangle", pad: "sine" },
     load: async () => (await import("./roam/index.ts")).default,
+  },
+  {
+    id: "redline", name: "Redline", genre: "Road racing", driving: true,
+    blurb: "Fast road cars on real island roads, in sun, dusk, rain and the dark. Race, wind time back, build a better car.",
+    marks: ["Reach the place asked for", "Win", "Win clean, with no rewinds"],
+    controls: [[["left", "right"], "Steer"], [["up"], "Accelerate"], [["down"], "Brake, then reverse"], [["act"], "Handbrake: tap in a bend to drift"], [["reset"], "Hold: wind time back"], [["gearDown", "gearUp"], "Change gear, when that's up to you"], [["camera"], "Change view"], [["pit"], "Photo mode"]],
+    levels: EVENTS.map(info),
+    score: { bpm: 112, root: 123.5, chords: [[0, 7, 10, 14], [-4, 3, 8, 12], [-5, 2, 7, 10], [-2, 5, 9, 14]], pattern: "x.xxx.xxx.xx.xx.", density: 0.5, decay: 0.3, lead: "triangle", pad: "sine" },
+    load: async () => (await import("./redline/index.ts")).default,
+    hub: async () => (await import("./redline/hub.ts")).default,
   },
   {
     id: "headwind", name: "Headwind", genre: "Open-wheel racing", driving: true,

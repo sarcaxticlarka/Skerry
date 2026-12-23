@@ -8,6 +8,7 @@ const ICON: Partial<Record<Action, string>> = {
 const RIGHT: Record<string, [Action, string][]> = {
   shoreleave: [["up", "Go"], ["down", "Brake"], ["act", "Jump"], ["reset", "Reset"]],
   headwind: [["up", "Go"], ["down", "Brake"], ["act", "Boost"], ["wing", "Wing"], ["gearUp", "+"], ["gearDown", "−"], ["pit", "Pit"]],
+  redline: [["up", "Go"], ["down", "Brake"], ["act", "Drift"], ["reset", "Rewind"], ["gearUp", "+"], ["gearDown", "−"]],
   freewheel: [["up", "Pedal"], ["down", "Brake"], ["act", "Hop"], ["gearUp", "Sprint"]],
   washboard: [["up", "Go"], ["down", "Brake"], ["act", "Drift"], ["gearUp", "Nitro"]],
   lamplighter: [["act", "Jump"], ["down", ""]],
@@ -20,7 +21,7 @@ export function touchPad(game: string, input: Input): HTMLElement {
   const left = h("div", { class: "tleft" }, button("left", ""), button("right", ""));
   const right = h("div", { class: `tright g-${game}` }, RIGHT[game].map(([a, l], i) => button(a, l, i ? "" : "main")));
   // Out of the way of the thumbs: nobody changes their view in a bend
-  const pad = h("div", { class: "touch" }, left, right, game === "freewheel" && button("camera", "View", "tview"));
+  const pad = h("div", { class: "touch" }, left, right, (game === "freewheel" || game === "redline") && button("camera", "View", "tview"));
   const held = new Map<number, Action>();
   const apply = (id: number, a: Action | null) => {
     const was = held.get(id);

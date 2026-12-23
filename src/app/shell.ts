@@ -5,6 +5,7 @@ import { FrameLoop } from "../engine/loop.ts";
 import { damp } from "../engine/math.ts";
 import { browserStore, Save, type PageRules } from "../engine/save.ts";
 import { GP, pageRules } from "../games/gp/profile.ts";
+import { RL, pageRules as redlineRules } from "../games/redline/profile.ts";
 import { count, log, LOG, logRules, type News } from "../games/daily.ts";
 import { FEATS, feat, featRules, pick, picked, PICKS, pickRules, today } from "../games/feats.ts";
 import { ROAM, roamRules } from "../games/roam/page.ts";
@@ -19,7 +20,7 @@ import { settingsSheet } from "./settings.ts";
 import { touchPad } from "./touch.ts";
 
 type Mode = "island" | "loading" | "playing" | "paused" | "over";
-const LETTER: Record<string, string> = { washboard: "W", lamplighter: "L", deadweight: "D", headwind: "H", shoreleave: "S", freewheel: "F" };
+const LETTER: Record<string, string> = { washboard: "W", lamplighter: "L", deadweight: "D", headwind: "H", shoreleave: "S", freewheel: "F", redline: "R" };
 /** What a game was started with: one of its numbered levels, or something its own screen put together */
 type What = { index: number } | { custom: unknown; intro: Intro };
 const ISLAND_SCORE: Score = { bpm: 74, root: 146.8, chords: [[0, 4, 7, 14], [-3, 0, 4, 12], [-7, 0, 5, 9], [-5, 2, 7, 11]], pattern: "x..x.x..x..x..x.", density: 0.55, decay: 1.1, lead: "triangle", pad: "sine" };
@@ -30,7 +31,7 @@ const SOUND = `<path d="M4 9h4l5-4v14l-5-4H4z"/><path class="wave" d="M16.5 8.5a
 
 /** Ties the engine, the menus and whichever game is running together */
 export class Shell {
-  private readonly save = new Save(browserStore(), { [GP]: pageRules as PageRules, [ROAM]: roamRules as PageRules, [FEATS]: featRules as PageRules, [PICKS]: pickRules as PageRules, [LOG]: logRules as PageRules });
+  private readonly save = new Save(browserStore(), { [GP]: pageRules as PageRules, [RL]: redlineRules as PageRules, [ROAM]: roamRules as PageRules, [FEATS]: featRules as PageRules, [PICKS]: pickRules as PageRules, [LOG]: logRules as PageRules });
   private readonly input = new Input();
   private readonly audio = new Audio();
   private readonly stage: Stage;
@@ -48,7 +49,8 @@ export class Shell {
   private level = 0;
   private what: What = { index: 0 };
   private hub: Hub | null = null;
-  private signs: { id: string; el: HTMLElement; lift: number }[] = [];
+  private signs: { id: string; el: HTMLElement; lift: number; dx: number; dy: number; aside: number }[] = [];
+  private signsDue = 0;
   private pendingGhost: number[] | null = null;
   /** Goes up on every navigation, so a slow load that was cancelled can't barge in */
   private ticket = 0;
@@ -175,11 +177,12 @@ export class Shell {
     this.game = null;
     this.island!.go("home");
     const next = this.next();
+    this.signsDue = 0;
     this.signs = GAMES.map((g) => {
       const p = this.save.game(g.id), done = Object.values(p.levels).length;
       return {
-        id: g.id, lift: 0,
-        el: h("button", { class: "sign", type: "button", onclick: () => this.open(g) }, flag(LETTER[g.id]), h("span", null, h("b", null, g.name), h("i", null, done ? `${done} of ${g.levels.length} done` : g.genre))),
+        id: g.id, lift: 0, dx: 0, dy: 0, aside: 0,
+        el: h("button", { class: "sign", type: "button", onclick: () => this.open(g) }, flag(LETTER[g.id]), h("span", null, h("b", null, g.name), h("i", null, g.genre, done ? h("small", { "aria-label": `${done} of ${g.levels.length} done` }, `${done}/${g.levels.length}`) : null))),
       };
     });
     const actions = next
@@ -190,7 +193,7 @@ export class Shell {
         ]
       : [h("button", { class: "btn yellow big", type: "button", "data-first": true, onclick: () => this.start(GAMES[0], 0) }, h("b", null, "Start playing"), h("span", null, "or pick a place on the island")), this.logButton()];
     this.show(h("main", { class: "home" },
-      h("div", { class: "title" }, h("div", { class: "hoist", "aria-hidden": "true" }, [..."SKERRY"].map((c) => flag(c))), h("h1", null, "Skerry"), h("p", null, "Six games on one small, wet, windy island.")),
+      h("div", { class: "title" }, h("div", { class: "hoist", "aria-hidden": "true" }, [..."SKERRY"].map((c) => flag(c))), h("h1", null, "Skerry"), h("p", null, "Seven games on one small, wet, windy island.")),
       this.signs.map((s) => s.el),
       h("div", { class: "actions" }, actions),
       this.tools()));
@@ -255,22 +258,48 @@ export class Shell {
     void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
   }
 
-  /** Each sign stands over its place; one that would cover a sign in front of it gets a longer pole */
+  /**
+   * Each sign stands over its place. Where another sign, the title or a button is in the way it goes to the nearest free
+   * spot: up on a longer pole if it can, to the side without one if it can't.
+   */
   private placeSigns(dt: number): void {
     if (this.place || !this.island) return;
-    const island = this.island;
+    const island = this.island, gap = 8, first = this.signsDue === 0;
     const all = this.signs.map((s) => {
       const p = island.project(s.id), w = s.el.offsetWidth, h = s.el.offsetHeight, edge = w / 2 + 10;
-      return { s, w, h, x: Math.min(innerWidth - edge, Math.max(edge, p.x * innerWidth)), y: p.y * innerHeight, top: 0 };
+      return { s, w, h, x: Math.min(innerWidth - edge, Math.max(edge, p.x * innerWidth)), y: p.y * innerHeight };
     }).sort((a, b) => b.y - a.y);
-    all.forEach((a, i) => {
-      a.top = a.y;
-      for (const b of all.slice(0, i)) if (Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 10 && a.top > b.top - b.h - 8) a.top = b.top - b.h - 8;
-      a.s.lift = a.s.lift < 0.5 && a.y - a.top < 0.5 ? 0 : damp(a.s.lift, a.y - a.top, 9, dt);
-      a.s.el.style.transform = `translate(${a.x.toFixed(1)}px, ${(a.y - a.s.lift).toFixed(1)}px) translate(-50%, -100%)`;
+    type Box = [number, number, number, number];
+    const box = (a: (typeof all)[number], dx: number, dy: number, m: number): Box => [a.x + dx - a.w / 2 - m, a.y - dy - a.h - m, a.x + dx + a.w / 2 + m, a.y - dy + m];
+    if ((this.signsDue -= dt) <= 0) {
+      this.signsDue = 0.4;
+      const taken: Box[] = [...document.querySelectorAll(".title h1, .title p, .tools > *, .home .actions > *")].map((e) => {
+        const r = e.getBoundingClientRect();
+        return [r.left, r.top, r.right, r.bottom];
+      });
+      for (const a of all) {
+        let best = Infinity, to: [number, number] = [0, Math.max(0, a.s.dy)];
+        for (let row = -40; row < 60; row++) for (let col = -40; col <= 40; col++) {
+          // Where it already is counts for a little, so signs don't hop about as the view drifts
+          const stay = row === 59 && col === 0, dx = stay ? a.s.dx : col * 16, dy = stay ? a.s.dy : row * 8, cost = Math.abs(dx) * 1.6 + (dx ? 60 : 0) + (dy < 0 ? -dy * 2.2 : dy) - (stay ? 26 : 0);
+          if (cost >= best) continue;
+          const q = box(a, dx, dy, 0);
+          if (q[0] < 8 || q[2] > innerWidth - 8 || q[1] < 8 || q[3] > innerHeight - 8) continue;
+          if (taken.some((t) => q[0] < t[2] + gap && q[2] > t[0] - gap && q[1] < t[3] + gap && q[3] > t[1] - gap)) continue;
+          (best = cost), (to = [dx, dy]);
+        }
+        [a.s.dx, a.s.dy] = to;
+        taken.push(box(a, to[0], to[1], 0));
+      }
+    }
+    all.forEach((a) => {
+      const { s } = a;
+      s.lift = first ? s.dy : damp(s.lift, s.dy, 9, dt);
+      s.aside = first ? s.dx : damp(s.aside, s.dx, 9, dt);
+      s.el.style.transform = `translate(${(a.x + s.aside).toFixed(1)}px, ${(a.y - s.lift).toFixed(1)}px) translate(-50%, -100%)`;
       // Poles pass behind the signs below them
-      a.s.el.style.zIndex = String(all.length - i);
-      a.s.el.style.setProperty("--pole", `${(34 + a.s.lift).toFixed(0)}px`);
+      s.el.style.zIndex = String(1 + all.filter((b) => b.y - b.s.dy < a.y - s.dy).length);
+      s.el.style.setProperty("--pole", `${(s.dx ? 0 : Math.max(0, 34 + s.lift)).toFixed(0)}px`);
     });
   }
 
@@ -532,7 +561,7 @@ export class Shell {
       h("div", { class: "time" }, h("b", null, formatTime(r.time)), h("span", null, newBest ? (before ? "New best time" : "First finish") : `Best ${formatTime(rec.best)}`)),
       h("ul", { class: "marks" }, g.marks.map((m, i) => h("li", { class: r.marks & (1 << i) ? "won" : rec.marks & (1 << i) ? "had" : "" }, svg("0 0 20 24", `<path d="M1 1h18l-9 22z"/>`), h("span", null, m)))),
       h("dl", null, r.lines.map(([k, v]) => h("div", null, h("dt", null, k), h("dd", null, v)))), pay, this.won(r.won),
-      h("div", { class: "stack" }, primary, h("button", { class: "btn ink", type: "button", onclick: () => this.restart() }, "Play again"), h("button", { class: "btn plain", type: "button", "data-back": true, onclick: () => { this.closeOverlay(); this.leave(g); } }, g.hub ? "Back to the paddock" : "All levels"))));
+      h("div", { class: "stack" }, primary, h("button", { class: "btn ink", type: "button", onclick: () => this.restart() }, "Play again"), h("button", { class: "btn plain", type: "button", "data-back": true, onclick: () => { this.closeOverlay(); this.leave(g); } }, g.id === "redline" ? "Back to the garage" : g.hub ? "Back to the paddock" : "All levels"))));
     this.live.textContent = `${l.name} complete in ${formatTime(r.time)}`;
   }
 
@@ -542,7 +571,7 @@ export class Shell {
     this.stopPlaying("over");
     this.openOverlay(h("div", { class: "card", role: "dialog", "aria-modal": "true", "aria-label": title },
       h("p", null, `${g.name}, level ${this.level + 1}`), h("h2", null, title), h("p", null, why), this.pay(pay),
-      h("div", { class: "stack" }, h("button", { class: "btn yellow", type: "button", "data-first": true, onclick: () => this.restart() }, "Try again"), h("button", { class: "btn plain", type: "button", "data-back": true, onclick: () => { this.closeOverlay(); this.leave(g); } }, g.hub ? "Back to the paddock" : "All levels"))));
+      h("div", { class: "stack" }, h("button", { class: "btn yellow", type: "button", "data-first": true, onclick: () => this.restart() }, "Try again"), h("button", { class: "btn plain", type: "button", "data-back": true, onclick: () => { this.closeOverlay(); this.leave(g); } }, g.id === "redline" ? "Back to the garage" : g.hub ? "Back to the paddock" : "All levels"))));
     this.live.textContent = `${title}. ${why}`;
   }
 
