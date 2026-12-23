@@ -142,6 +142,8 @@ export interface GameContext {
   visit(game: string): void;
   /** Saves a place to pick up from after closing the tab mid-level */
   checkpoint(data: Record<string, unknown>): void;
+  /** Something worth counting happened: the day's tasks and the badges are made of these. See daily.ts */
+  count(what: string, n?: number): void;
   loadGhost(): number[] | null;
   saveGhost(points: number[]): void;
 }

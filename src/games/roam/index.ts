@@ -21,7 +21,7 @@ import { ROAM_HZ, RoamSim, THERMALS, type Craft, type Loose, type RoamEvent } fr
 const HUBS = [[0.76, -0.33, 1.24], [-0.76, -0.33, 1.24], [0.76, -0.33, -1.2], [-0.76, -0.33, -1.2]];
 const UP = new THREE.Vector3(0, 1, 0), V = new THREE.Vector3(), W = new THREE.Vector3(), Q = new THREE.Quaternion(), O = new THREE.Object3D();
 const COATS = [0x23579b, 0xd8402f, 0xf2f1ea, 0x3d6b45, 0xe07a3c, 0x7a5c86, 0xf2b92c, 0x4c6167], CARS = [0xf2f1ea, 0x6f9fb0, 0x3d6b45, 0xd9b98a, 0xc9594a, 0x55606a];
-const DOORS: { game: string; name: string; x: number; z: number }[] = [{ game: "headwind", name: "Headwind", x: 222, z: -138 }, { game: "washboard", name: "Washboard", x: 66, z: 70 }, { game: "lamplighter", name: "Lamplighter", x: 102, z: -252 }, { game: "deadweight", name: "Deadweight", x: 302, z: 188 }];
+const DOORS: { game: string; name: string; x: number; z: number }[] = [{ game: "headwind", name: "Headwind", x: 222, z: -138 }, { game: "washboard", name: "Washboard", x: 66, z: 70 }, { game: "freewheel", name: "Freewheel", x: -152, z: -56 }, { game: "lamplighter", name: "Lamplighter", x: 102, z: -252 }, { game: "deadweight", name: "Deadweight", x: 302, z: 188 }];
 const SHED = { x: 158, z: 58 };
 const NIGHT_WATCH: Score = { bpm: 62, root: 110, chords: [[0, 3, 7, 14], [-4, 3, 8, 12], [-7, 0, 5, 8], [-5, 2, 5, 11]], pattern: "x.....x...x.....", density: 0.8, decay: 2.2, lead: "sine", pad: "sine" };
 const CEILIDH: Score = { bpm: 126, root: 146.8, chords: [[0, 4, 7, 12], [-5, 2, 7, 11], [-3, 0, 4, 9], [-7, 0, 5, 9]], pattern: "x.xx.xx.x.xx.xxx", density: 0.86, decay: 0.24, lead: "triangle", pad: "triangle" };
@@ -229,7 +229,7 @@ class RoamSession implements GameSession {
     if (this.posts.instanceColor) this.posts.instanceColor.needsUpdate = true;
   }
   /** Where each errand is asked for: beside the road, and for the boat on the quay */
-  private readonly errandSpots: [number, number][] = ERRANDS.map((e) => (e.kind === "boat" ? [311, 150] : e.id === "first-boat" ? [299, 121] : e.id === "coast-road" ? [222, 128] : e.id === "daylight" ? [44, -116] : [e.start.x + Math.cos(e.start.yaw) * 5.5, e.start.z - Math.sin(e.start.yaw) * 5.5]));
+  private readonly errandSpots: [number, number][] = ERRANDS.map((e) => (e.id === "crab-pots" ? [311, 162] : e.kind === "boat" ? [311, 150] : e.id === "first-boat" ? [299, 121] : e.id === "coast-road" ? [222, 128] : e.id === "daylight" ? [44, -116] : [e.start.x + Math.cos(e.start.yaw) * 5.5, e.start.z - Math.sin(e.start.yaw) * 5.5]));
 
   /** What can be done here, and the key for it */
   private offers(): { act: Action; text: string; run?: () => void }[] {
@@ -366,6 +366,7 @@ class RoamSession implements GameSession {
       log.streak = Math.max(log.streak, this.streak);
     }
     ctx.save.earn(pay);
+    ctx.count("job");
     hud.tell(k.errand.from, `${k.errand.done} ${pay} points`, 4.5);
   }
   private lost = "";
@@ -594,7 +595,7 @@ class RoamSession implements GameSession {
         this.hoop.rotation.y = Math.atan2(t.x - V.x, t.z - V.z);
       } else {
         this.post.position.set(t.x, y, t.z);
-        this.column.scale.set(Math.min(t.r, 7), 14, Math.min(t.r, 7));
+        this.column.scale.set(t.r, 14, t.r);
         if (step?.do === "land" || step?.do === "herd") this.column.scale.set(t.r, 9, t.r);
         this.column.material.uniforms.uT.value = this.t;
         this.post.children[1].position.y = 5.5 + Math.sin(this.t * 2.4) * 0.35;
@@ -623,7 +624,7 @@ class RoamSession implements GameSession {
     if (r) {
       const moving = clamp01((speed - 3) / 8);
       to = car ? (fwd < -1.5 ? yaw + Math.PI * 0 : yaw + wrapAngle(Math.atan2(vx, vz) - yaw) * moving * 0.5) : yaw;
-      rate = r.glider ? 2.6 : 5;
+      rate = r.glider ? 3.6 : 6.2;
     } else if (speed > 0.8 && this.sinceDrag > 1.2) {
       // Walking off to one side slowly brings the view round behind you, but walking towards it doesn't spin it
       const off = wrapAngle(face - this.yaw);

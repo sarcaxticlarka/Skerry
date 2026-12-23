@@ -16,7 +16,9 @@ export const HALF = 0.31;
 export const TALL = 1.2;
 const RUN = 7.6;
 const GROUND_ACC = 85;
-const AIR_ACC = 48;
+const AIR_ACC = 52;
+/** Turning round, or stopping, is quicker than setting off */
+const TURN = 1.5;
 const RISE_G = 38;
 const FALL_G = 56;
 const JUMP_V = 14.6;
@@ -163,7 +165,8 @@ export function stepTower(map: TowerMap, s: TowerState, pad: Pad, dt: number, em
   if (p.open) blow *= 1.5;
   p.kick = Math.max(0, p.kick - dt);
   const acc = (p.ground ? GROUND_ACC : AIR_ACC) * (p.kick > 0 ? 0.12 : 1);
-  p.vx = approach(p.vx, pad.dir * RUN + blow, acc * dt);
+  const to = pad.dir * RUN + blow, turning = p.kick <= 0 && (pad.dir * p.vx < 0 || (!pad.dir && p.ground));
+  p.vx = approach(p.vx, to, acc * (turning ? TURN : 1) * dt);
   if (pad.dir) p.face = pad.dir > 0 ? 1 : -1;
 
   // Jumping

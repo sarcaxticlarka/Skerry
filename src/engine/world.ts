@@ -167,6 +167,28 @@ export class Rainfall {
   }
 }
 
+/** Snow, in the same kind of box as the rain */
+export class Snowfall {
+  readonly mesh: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  constructor(detail: number) {
+    const pos = new Float32Array(Math.round(1100 * detail) * 3).map(() => Math.random() * 34), g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    this.mesh = new THREE.Points(g, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: { uT: { value: 0 }, uCam: { value: new THREE.Vector3() }, uPx: { value: 800 } },
+      vertexShader: `uniform float uT, uPx; uniform vec3 uCam; void main(){ vec3 b = position + vec3(sin(uT*0.7+position.y)*0.6, -1.9*uT, cos(uT*0.5+position.x)*0.6);
+        vec3 p = mod(b - uCam, 34.0) - 17.0 + uCam; vec4 mv = viewMatrix * vec4(p,1.0); gl_Position = projectionMatrix * mv; gl_PointSize = clamp(uPx*0.05/-mv.z, 1.5, 9.0); }`,
+      fragmentShader: `void main(){ float d = length(gl_PointCoord-0.5); if (d > 0.5) discard; gl_FragColor = vec4(1.0,1.0,1.0,0.85); }`,
+    }));
+    this.mesh.frustumCulled = false;
+  }
+  update(t: number, camera: THREE.Camera, pixelHeight: number): void {
+    const u = this.mesh.material.uniforms;
+    u.uT.value = t;
+    u.uCam.value.copy(camera.position);
+    u.uPx.value = pixelHeight;
+  }
+}
+
 /** Same waves as the sea shader, for anything that floats on it */
 export const seaHeight = (x: number, z: number, t: number, amp: number): number =>
   (Math.sin(x * 0.11 + t * 0.9) * 0.5 + Math.sin(z * 0.17 - t * 0.7 + x * 0.05) * 0.35 + Math.sin((x + z) * 0.31 + t * 1.6) * 0.15) * amp;

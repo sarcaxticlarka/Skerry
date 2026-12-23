@@ -233,6 +233,7 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 28px; background: v
 .tb { width: 76px; height: 76px; display: grid; place-items: center; background: rgb(20 38 43 / 0.62); color: #fff; font-weight: 700; touch-action: none; }
 .tb svg { width: 40px; fill: currentColor; stroke: none; }
 .tb.main { width: 92px; height: 108px; background: rgb(242 185 44 / 0.88); color: var(--ink); font: 400 18px/1 var(--paint); text-align: center; }
+.tb.tview { position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: calc(max(22px, env(safe-area-inset-bottom)) + 88px); width: 76px; height: 42px; pointer-events: auto; font-size: 15px; }
 .tb.on { background: var(--white); color: var(--ink); }
 [data-device="touch"] .rally-dash { bottom: auto; top: calc(var(--safe-t) + 62px); }
 [data-device="touch"] .rally-speed { font-size: 50px; }
@@ -671,7 +672,144 @@ input::placeholder { color: #6a7f84; }
 .rally-trick span { font-weight: 700; }
 .rally-trick span:empty { display: none; }
 .rally-trick.bank { background: var(--yellow); }
-.rally-trick.bank b { color: var(--ink); }
+.rally-trick.bank b, .rally-trick.bank span { color: var(--ink); }
 .rally-trick.drop b { color: #ff8d78; }
 .clock.low { background: var(--red); }
 @media (max-width: 720px) { .rally-trick b { font-size: 19px; } .rally-trick { top: 25%; } }
+
+/* ── Freewheel ── */
+.g-freewheel { --c: #3f6b3a; --on: var(--yellow); }
+/* Up under the hill, so nothing covers the hands */
+.rally-dash.climb-dash { display: grid; justify-items: end; gap: 10px; bottom: auto; top: calc(var(--safe-t) + 152px); }
+.climb-dash > div:last-child { display: flex; align-items: baseline; gap: 8px; background: rgb(20 38 43 / 0.72); padding: 12px 12px 9px; }
+.climb-dash .rally-speed { font-size: clamp(44px, 4.6vw, 66px); }
+.climb-grade { min-width: 5.4em; text-align: right; font-variant-numeric: tabular-nums; }
+.climb-legs { display: flex; align-items: center; gap: 10px; background: var(--ink); padding: 7px 12px 8px; font-size: 16px; }
+.climb-legs .bar { width: 168px; height: 12px; background: #3a525a; }
+.climb-legs.wide .bar { width: 220px; }
+.climb-legs i { display: block; height: 100%; background: var(--yellow); transform-origin: left; }
+.climb-legs.low i { background: #ff8a70; }
+.climb-legs.spent { background: var(--red); }
+.climb-hill { position: absolute; right: var(--safe-r); top: calc(var(--safe-t) + 62px); width: min(300px, 28vw); height: 76px; background: rgb(20 38 43 / 0.72); }
+.climb-hill svg { display: block; width: 100%; height: 100%; fill: #7f9a6f; stroke: none; }
+.climb-hill i { position: absolute; width: 12px; height: 12px; margin: 0 0 -4px -6px; border-radius: 50%; background: var(--white); }
+.climb-hill .me { background: var(--yellow); width: 16px; height: 16px; margin: 0 0 -5px -8px; box-shadow: 0 0 0 3px var(--ink); z-index: 1; }
+.climb-hill .wagon { background: var(--red); border-radius: 0; }
+.climb-hill .cairn { width: 3px; height: 16px; margin: 0 0 0 -1px; border-radius: 0; background: var(--ink); }
+[data-device="touch"] .climb-hill { width: min(220px, 40vw); height: 56px; top: calc(var(--safe-t) + 58px); }
+[data-device="touch"] .rally-dash.climb-dash { top: calc(var(--safe-t) + 126px); gap: 8px; }
+[data-device="touch"] .climb-legs .bar { width: 104px; }
+@media (max-width: 760px) {
+  /* Speed under the clock's row, then the warning, then nothing until the bars */
+  .rally-dash.climb-dash { gap: 4px; }
+  .climb-dash > div:last-child { padding: 7px 9px 6px; }
+  .climb-dash .rally-speed { font-size: 34px !important; }
+  .climb-dash .climb-grade { min-width: 0; font-size: 15px; }
+  .hud .climb-hill { display: none; }
+}
+
+/* ── Drifting ── */
+.drift { position: absolute; left: 50%; bottom: calc(var(--safe-b) + 18px); width: min(330px, 30vw); translate: -50% 14px; opacity: 0; transition: opacity .15s, translate .15s; }
+.drift.on { opacity: 1; translate: -50% 0; }
+.drift > div:first-child { display: flex; align-items: baseline; background: var(--ink); color: #fff; padding: 7px 12px 8px; gap: 6px; }
+.drift-angle { font: 400 19px/1 var(--paint); min-width: 3.2em; }
+.drift-worth { font: 400 32px/1 var(--paint); color: var(--yellow); flex: 1; text-align: center; }
+.drift-times { font: 400 19px/1 var(--paint); min-width: 2.6em; text-align: right; }
+.drift.sliding > div:first-child { background: var(--red); }
+.drift-arc { position: relative; height: 12px; background: rgb(20 38 43 / .72); }
+/* The good part of the scale, on both sides: 11 to 37 degrees */
+.drift-arc::before, .drift-arc::after { content: ""; position: absolute; top: 0; bottom: 0; width: 30%; background: rgb(242 185 44 / .8); }
+.drift-arc::before { left: 7%; } .drift-arc::after { right: 7%; }
+.drift-arc b { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; z-index: 1; }
+.drift-arc i { position: absolute; top: -4px; bottom: -4px; width: 7px; margin-left: -3px; background: #fff; box-shadow: 0 0 0 2px var(--ink); z-index: 2; }
+.rally-nitro { position: absolute; right: var(--safe-r); bottom: calc(var(--safe-b) + clamp(72px, 8.5vw, 122px)); display: flex; align-items: center; gap: 10px; background: var(--ink); color: #fff; font-weight: 700; font-size: 16px; padding: 7px 12px 8px; }
+.rally-nitro div { width: 150px; height: 12px; background: #3a525a; }
+.rally-nitro i { display: block; height: 100%; background: #6fbdf5; transform-origin: left; transform: scaleX(0); }
+.rally-nitro.full { background: #6fbdf5; color: var(--ink); }
+.rally-nitro.full i { background: var(--ink); }
+.rally-nitro.on { background: var(--yellow); color: var(--ink); }
+.rally-nitro.on i { background: var(--red); }
+.rally-target.met { background: var(--yellow); }
+[data-device="touch"] .rally-nitro { bottom: auto; top: calc(var(--safe-t) + 122px); }
+[data-device="touch"] .rally-nitro div { width: 92px; }
+[data-device="touch"] .drift { bottom: auto; top: calc(var(--safe-t) + 178px); width: min(280px, 60vw); }
+/* Upright only: on its side a phone has room for a row */
+@media (max-width: 760px) and (orientation: portrait) {
+  .rally-note:has(~ .climb-dash) { top: calc(var(--safe-t) + 158px); }
+  .tright.g-freewheel { grid-template: "hop sprint" 66px "brake go" 90px / 72px 90px; }
+  .tright.g-freewheel .tb { width: auto; height: auto; grid-area: hop; }
+  .tright.g-freewheel .tb.main { width: auto; grid-area: go; }
+  .tright.g-freewheel .tb:nth-child(2) { grid-area: brake; }
+  .tright.g-freewheel .tb:nth-child(4) { grid-area: sprint; }
+  .tright.g-washboard { grid-template: "drift nitro" 66px "brake go" 90px / 72px 90px; }
+  .tright.g-washboard .tb { width: auto; height: auto; grid-area: drift; }
+  .tright.g-washboard .tb.main { width: auto; grid-area: go; }
+  .tright.g-washboard .tb:nth-child(2) { grid-area: brake; }
+  .tright.g-washboard .tb:nth-child(4) { grid-area: nitro; }
+}
+
+/* ── The logbook ── */
+.logbtn span { font-size: 15px; }
+#ui > .toasts { position: absolute; inset: calc(var(--safe-t) + 4px) auto auto 50%; translate: -50% 0; display: grid; gap: 8px; pointer-events: none; z-index: 30; width: min(460px, 92vw); }
+.toast { display: grid; grid-template-columns: 1fr auto; column-gap: 16px; width: 100%; background: var(--yellow); color: var(--ink); padding: 10px 16px 11px; animation: drop .35s cubic-bezier(.2, .9, .3, 1.2); transition: opacity .3s; box-shadow: 0 4px 0 rgb(20 38 43 / .45); }
+.toast b { font: 400 20px/1.1 var(--paint); }
+.toast span { grid-column: 1; font-weight: 600; font-size: 16px; line-height: 1.25; }
+.toast em { grid-area: 1 / 2 / 3; align-self: center; font: 400 26px/1 var(--paint); }
+.toast.off { opacity: 0; }
+@keyframes drop { from { translate: 0 -70px; opacity: 0; } }
+.log-bar { height: 8px; background: #c9d5d1; }
+.log-bar i { display: block; height: 100%; background: var(--blue); transform-origin: left; }
+.log-rank { background: var(--ink); color: #fff; padding: 14px 18px 16px; display: grid; gap: 4px; }
+.log-rank small { font-weight: 700; font-size: 15px; }
+.log-rank b { font: 400 30px/1.05 var(--paint); color: var(--yellow); }
+.log-rank .log-bar { background: #3a525a; margin: 6px 0 2px; }
+.log-rank .log-bar i { background: var(--yellow); }
+.log-rank span { font-size: 15px; font-weight: 600; }
+.sheet.logbook h3 { margin: 22px 0 8px; }
+.sheet.logbook section:last-child > h3 { margin-top: 0; }
+.log-tasks { display: grid; gap: 6px; }
+.log-tasks button { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; align-items: center; text-align: left; padding: 11px 14px 12px; background: #e3e9e6; color: var(--ink); }
+.log-tasks button:hover { background: var(--mist); }
+.log-tasks button:focus-visible { outline: 3px solid var(--blue); outline-offset: -4px; box-shadow: none; }
+.log-tasks span { font-weight: 600; line-height: 1.25; }
+.log-tasks em { font: 400 19px/1 var(--paint); }
+.log-tasks small { font-size: 14px; font-weight: 600; text-align: right; }
+.log-tasks small:empty { display: none; }
+.log-tasks .done button { background: var(--yellow); }
+.log-tasks .done .log-bar { display: none; }
+.log-streak { font-weight: 600; font-size: 16px; margin-top: 8px; color: var(--slate); }
+.sheet.logbook section:last-child .log-streak { margin: 0 0 10px; }
+.log-bests div { display: flex; justify-content: space-between; padding: 3px 0; font-weight: 600; }
+.log-bests dd { font-weight: 700; }
+.log-medals { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; }
+.log-medals li { display: flex; gap: 11px; align-items: flex-start; }
+.log-medals svg { width: 24px; flex: none; fill: #d3dcd8; stroke: none; margin-top: 2px; }
+.log-medals .won svg { fill: var(--red); }
+.log-medals div { flex: 1; min-width: 0; }
+.log-medals b { display: block; font: 400 16px/1.15 var(--paint); color: var(--slate); }
+.log-medals .won b { color: var(--ink); }
+.log-medals span { display: block; font-size: 15px; font-weight: 500; line-height: 1.25; }
+.log-medals .log-bar { height: 5px; margin-top: 5px; }
+@media (max-width: 760px) { .log-medals { grid-template-columns: 1fr; } }
+/* Under the side panel, so a long one never runs into it */
+.g-freewheel .rally-trick { top: 41%; }
+@media (max-width: 760px) and (orientation: portrait) {
+  /* Clock, points and nitro down the left; the next corner; the slide; then whatever was just earned */
+  [data-device="touch"] .rally-nitro { right: auto; left: var(--safe-l); top: calc(var(--safe-t) + 82px); padding: 4px 9px 5px; font-size: 14px; }
+  [data-device="touch"] .rally-nitro div { width: 74px; height: 9px; }
+  [data-device="touch"] .drift { top: calc(var(--safe-t) + 192px); }
+  [data-device="touch"] .g-washboard .rally-trick { top: calc(var(--safe-t) + 262px); }
+}
+/* While somebody is playing, news stays out of the way of the road and the next corner */
+#ui > .hud.on ~ .toasts { inset: auto auto calc(var(--safe-b) + 92px) var(--safe-l); translate: 0 0; width: 330px; }
+.hud.on ~ .toasts .toast { animation-name: slide; }
+[data-device="touch"] #ui > .hud.on ~ .toasts { bottom: calc(max(22px, env(safe-area-inset-bottom)) + 138px); width: 210px; }
+[data-device="touch"] .hud.on ~ .toasts .toast { padding: 7px 10px 8px; column-gap: 8px; }
+[data-device="touch"] .hud.on ~ .toasts b { font-size: 15px; }
+[data-device="touch"] .hud.on ~ .toasts span { display: none; }
+[data-device="touch"] .hud.on ~ .toasts em { font-size: 18px; }
+@media (max-height: 520px) and (orientation: landscape) {
+  [data-device="touch"] .drift { left: var(--safe-l); top: calc(var(--safe-t) + 86px); width: 220px; translate: 0 8px; }
+  [data-device="touch"] .drift.on { translate: 0 0; }
+  .drift-worth { font-size: 25px; }
+}

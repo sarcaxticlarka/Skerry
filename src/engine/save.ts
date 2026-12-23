@@ -286,6 +286,19 @@ export class Save {
     return { newBest: !before || time < before.best };
   }
 
+  /** Opens what comes after every level already won: a game that gained levels since would otherwise keep them shut */
+  catchUp(games: { id: string; levels: { id: string }[] }[]): void {
+    let more = false;
+    for (const { id, levels } of games) {
+      const g = this.data.games[id];
+      if (!g) continue;
+      const open = levels.reduce((n, l, i) => (g.levels[l.id]?.marks ? Math.max(n, Math.min(i + 1, levels.length - 1)) : n), g.unlocked);
+      more ||= open > g.unlocked;
+      g.unlocked = open;
+    }
+    if (more) this.write();
+  }
+
   /** The only thing that erases progress. Settings stay. */
   reset(): void {
     const games = Object.keys(this.data.games);

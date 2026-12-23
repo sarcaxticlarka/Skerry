@@ -63,9 +63,9 @@ export interface Gate {
   at: number;
   give: number;
 }
-/** Gates about every 400 m. How much more than a good drive needs each one gives shrinks leg by leg */
+/** Gates about every 400 m. How much more than a good drive needs each one gives shrinks with every leg, so any run ends */
 export function gates(road: Road, leg: number): Gate[] {
-  const t = pace(road), out: Gate[] = [], count = Math.round((road.finish - road.start) / 400), slack = 1.24 - 0.46 * (1 - Math.exp(-(leg - 1) / 4));
+  const t = pace(road), out: Gate[] = [], count = Math.round((road.finish - road.start) / 400), slack = 1.24 - 0.5 * (1 - Math.exp(-(leg - 1) / 4)) - 0.014 * (leg - 1);
   let was = 0;
   for (let i = 1; i <= count; i++) {
     const at = road.start + ((road.finish - road.start) * i) / count, now = t[Math.min(road.n - 1, Math.floor(at / DS))];

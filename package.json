@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.18" },
-  "description": "Five games on one rocky island. Runs in the browser, saves on your device, with optional rooms to race friends.",
+  "description": "Six games on one rocky island. Runs in the browser, saves on your device, with optional rooms to race friends.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

@@ -8,6 +8,8 @@ export const QUAY_X = -14.5;
 export const QUAY_Y = 1.4;
 export const RAIL_Y = 15.5;
 export const TROLLEY_MAX = 9;
+/** How firmly a swing is damped, per second */
+const STEADY = 1.8;
 const HULL_H = 2.6;
 const DRAFT = 1.35;
 const WATER = 1.5; // t per m² of side: hulls are deeper across than the cargo they carry
@@ -206,7 +208,7 @@ export class DockSim {
       p.fall = Math.hypot(p.body.vx - ship.vx, p.body.vy - ship.vy);
       if (p.state === "hooked") {
         p.body.w *= Math.exp(-1.6 * dt);
-        p.body.vx += (this.trolleyV - p.body.vx) * 0.4 * dt; // Air and rope friction: a swing dies in the end
+        p.body.vx += (this.trolleyV - p.body.vx) * STEADY * dt; // The crane's own steadying gear: a swing dies while you watch it
       }
       else this.drown(p, dt);
     }
@@ -278,7 +280,7 @@ export class DockSim {
   private manual(dt: number, c: Controls): void {
     const p = this.current!, { rope } = this;
     const want = (c.value("right") - c.value("left")) * 7.5;
-    this.trolleyV = approach(this.trolleyV, want, dt * (Math.abs(want) < Math.abs(this.trolleyV) || want === 0 ? 10 : 8.5));
+    this.trolleyV = approach(this.trolleyV, want, dt * (Math.abs(want) < Math.abs(this.trolleyV) || want * this.trolleyV <= 0 ? 17 : 13));
     this.trolley += this.trolleyV * dt;
     if (Math.abs(this.trolley) > TROLLEY_MAX + 0.2) {
       this.trolley = Math.sign(this.trolley) * (TROLLEY_MAX + 0.2);

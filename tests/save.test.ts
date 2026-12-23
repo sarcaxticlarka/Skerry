@@ -147,3 +147,17 @@ test("points earned and spent in two tabs both count", () => {
   assert.ok(c.owns("paint:x"));
   assert.equal(c.points, 300);
 });
+
+test("a player who had finished a game finds the levels added since open", () => {
+  const m = new Memory(), s = new Save(m), levels = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `l${i}` }));
+  for (let l = 0; l < 6; l++) win(s, l);
+  assert.equal(s.game("washboard").unlocked, 5);
+  s.catchUp([{ id: "washboard", levels: levels(10) }, { id: "never-played", levels: levels(4) }]);
+  assert.equal(new Save(m).game("washboard").unlocked, 6);
+  assert.equal(s.game("never-played").unlocked, 0);
+  // Somebody half way through gets nothing for free
+  const half = new Save(new Memory());
+  win(half, 0);
+  half.catchUp([{ id: "washboard", levels: levels(10) }]);
+  assert.equal(half.game("washboard").unlocked, 1);
+});

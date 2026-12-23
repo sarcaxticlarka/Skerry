@@ -8,6 +8,8 @@ import { SURFACES, type Road, type Rock, type SurfaceProps } from "./road.ts";
  * - Tyre force follows a combined-slip curve: it rises to a peak, then falls away as the tyre slides. Braking and
  *   cornering share the same grip, so a locked wheel can't steer, and the handbrake swings the back round.
  * - Loose surfaces peak at larger slip angles, which is why gravel rewards sliding and tarmac doesn't.
+ * - With the driving help on, the handbrake and the wheel together start a drift that is steered, not caught: see hold().
+ * - With the driving help on, the brakes ease off any wheel about to lock, so braking hard still leaves you the steering.
  *
  * Runs at 240 Hz. Wheel spin is stiff (light wheel, strong tyre), so it is integrated implicitly to stay stable.
  * Axes: Y up; the car's own +Z is forward and +X is left. No allocation while driving.
@@ -20,8 +22,16 @@ const WHEEL_I = 1.1;
 const HUBS: readonly [number, number, number][] = [[0.76, -0.33, 1.24], [-0.76, -0.33, 1.24], [0.76, -0.33, -1.2], [-0.76, -0.33, -1.2]];
 const TRAVEL = 0.27;
 const AIR = 0.95;
+/** What nitro adds, m/s² from low speed; it fades towards 200 km/h */
+const BOOST = 6.2;
 /** How firmly the help stops a swing once the driver has straightened up, per second */
-const SETTLE = 4;
+const SETTLE = 24;
+/** What the help adds to the tyres' hold along the car while braking: a key is all or nothing, so all has to be good */
+const BITE = 1.22;
+/** N at the tyres with the pedal up: enough that letting go of the throttle is felt */
+const COAST = 1500;
+/** Seconds the brake is held at a standstill before it means reverse. A fresh press means it at once */
+const REVERSE_AFTER = 0.55;
 const CORNERS: readonly [number, number, number][] = [
   [0.8, -0.2, 1.9], [-0.8, -0.2, 1.9], [0.8, -0.2, -1.75], [-0.8, -0.2, -1.75],
   [0.6, 0.78, 0.35], [-0.6, 0.78, 0.35], [0.6, 0.78, -1.2], [-0.6, 0.78, -1.2],
@@ -64,6 +74,8 @@ export interface CarInput {
   /** -1 right .. 1 left */
   steer: number;
   handbrake: boolean;
+  /** Burning nitro */
+  boost?: boolean;
 }
 
 export class Car {
@@ -93,11 +105,25 @@ export class Car {
   /** Hardest landing since last read, N */
   landing = 0;
   steerHelp = true;
+  /** The way a held drift is going: 1 left, -1 right, 0 none */
+  drift = 0;
+  /** How far it points into the bend from the way it is travelling, radians */
+  angle = 0;
+  /** Seconds the driver has not been asking for the drift */
+  private easing = 0;
   s: number;
   readonly spec: CarSpec;
   readonly inertia: [number, number, number];
   private readonly road: Ground;
   private shift = 0;
+  /** Share of the brake each wheel is given: less than 1 while the help keeps it turning */
+  private readonly ease = new Float64Array(4).fill(1);
+  /** Seconds stood still on the brake, whether that press has turned into reverse, and whether it is still down */
+  private stood = 0;
+  private reversing = false;
+  private braking = false;
+  /** 1 while the handbrake is pulled, and gone about a second later: a slide asked for is left alone */
+  private swung = 0;
   private readonly f = new Float64Array(3);
   private readonly t = new Float64Array(3);
 
@@ -130,6 +156,9 @@ export class Car {
     this.vx = this.vy = this.vz = this.wx = this.wy = this.wz = this.steer = 0;
     this.spin.fill(0);
     this.gear = 1;
+    this.ease.fill(1);
+    this.stood = this.swung = this.drift = this.angle = this.easing = 0;
+    this.reversing = this.braking = false;
     this.basis();
   }
 
@@ -168,23 +197,32 @@ export class Car {
     // Steering: less lock at speed. With help on, the wheels also lean towards the way the car is really travelling,
     // as a driver's hands would: that is what makes a slide catchable on a keyboard.
     const v = Math.abs(fwd);
-    const lock = (0.13 + 0.45 / (1 + (v / 9.5) ** 2)) * spec.lock;
+    // With help on, no further than the front tyres can use: beyond that a held key would only throw the tail out
+    const turns = (0.13 + 0.45 / (1 + (v / 9.5) ** 2)) * spec.lock, { grip: hold, peakAngle } = this.surface;
+    const lock = this.steerHelp && fwd > 5 && !inp.handbrake ? Math.min(turns, (hold * spec.grip * G * 2.44) / (fwd * fwd) + peakAngle * 0.86) : turns;
     // The less of the car's own turning is added in, the more the front tyres work against a swing instead of following it
     const angle = fwd > 4 ? Math.atan2(side + this.wy * (this.steerHelp ? 0.55 : 0.9), fwd) : 0;
     // A few degrees of slide are how a car corners at all: steering against those would only straighten it out
     const drift = this.steerHelp ? Math.sign(angle) * Math.max(0, Math.abs(angle) - 0.09) : angle;
-    const want = clamp(inp.steer * lock + drift * (this.steerHelp ? 0.8 : 0.3), -0.62, 0.62);
-    this.steer = approach(this.steer, want, dt * (Math.abs(want) < Math.abs(this.steer) ? 5.2 : 3.6));
+    const want = clamp(inp.steer * lock * (this.drift ? 0.3 : 1) + drift * (this.steerHelp ? 0.8 : 0.3), -0.62, 0.62);
+    this.steer = approach(this.steer, want, dt * Math.max(lock, 0.12) * (Math.abs(want) < Math.abs(this.steer) || want * this.steer < 0 ? 18 : 10));
 
-    // Pedals: brake becomes reverse once stopped
-    let drive = inp.throttle, brake = inp.brake;
-    if (inp.brake > 0.1 && inp.throttle < 0.1 && fwd < 1.2) {
-      drive = -inp.brake * 0.55;
+    // Pedals. The brake stops the car and holds it. It becomes reverse when pressed again, or held a moment longer.
+    // What the keys ease towards nothing never quite gets there, so anything this small is a pedal let go
+    let drive = inp.throttle > 0.02 ? inp.throttle : 0, brake = inp.brake > 0.02 ? inp.brake : 0;
+    const asked = brake > 0.1 && drive < 0.1, still = Math.abs(fwd) < 0.6;
+    if (!asked) this.stood = 0, this.reversing = false;
+    else if (!this.braking && fwd < 1.2) this.reversing = true;
+    else if (still && (this.stood += dt) > REVERSE_AFTER) this.reversing = true;
+    this.braking = asked;
+    if (this.reversing) {
+      drive = -brake * 0.55;
       brake = 0;
-    } else if (inp.throttle > 0.1 && fwd < -1) {
+    } else if (drive > 0.1 && fwd < -1) {
+      brake = drive;
       drive = 0;
-      brake = inp.throttle;
     }
+    const careful = this.steerHelp && brake > 0 && !inp.handbrake;
 
     const wheelV = ((this.spin[0] + this.spin[1]) * spec.front + (this.spin[2] + this.spin[3]) * (1 - spec.front)) * 0.5 * R;
     this.gearbox(dt, Math.abs(wheelV), Math.abs(drive));
@@ -219,8 +257,8 @@ export class Car {
 
       const share = (front ? spec.front : 1 - spec.front) / 2;
       const pair = this.spin[i ^ 1] - this.spin[i], ends = (this.spin[(i + 2) & 3] - this.spin[i]) * 0.5;
-      const driveT = pull * share * R + clamp((pair + ends) * 26, -420, 420) - (drive === 0 ? clamp(this.spin[i] * 1.6, -55, 55) : 0);
-      const brakeT = brake * spec.brake * (front ? 0.6 : 1 - 0.6) * 0.5 * R + (inp.handbrake && !front ? 2600 : 0);
+      const driveT = pull * share * R + clamp((pair + ends) * 26, -420, 420) - (drive === 0 ? clamp(this.spin[i] * 12, -1, 1) * COAST * share * R * (MASS / 1120) : 0);
+      const brakeT = brake * spec.brake * (careful ? 1.25 : 1) * this.ease[i] * (front ? 0.6 : 1 - 0.6) * 0.5 * R + (inp.handbrake && !front && !this.drift ? 2600 : 0);
 
       if (squash <= 0 || m[4] < 0.1) {
         this.load[i] = 0;
@@ -255,9 +293,12 @@ export class Car {
       // Heavily loaded tyres grip a little less per newton
       const mu = surf.grip * spec.grip * (front ? 1 : spec.tail) * (1.06 - (N / 3000) * 0.06);
       const shape = slip < 1 ? slip * (1.5 - 0.5 * slip * slip) : 1 - surf.falloff * (1 - Math.exp(-(slip - 1) * 0.8));
-      const F = slip > 1e-6 ? (mu * N * shape) / slip : 0;
-      const Fx = F * sr, Fy = -F * sa;
-      this.turnWheel(i, dt, driveT, brakeT, Fx, F / (surf.peakSlip * ref));
+      const F = slip > 1e-6 ? (mu * N * shape) / slip : 0, hold = careful && sr * vf < 0 ? BITE : 1;
+      const Fx = F * sr * hold, Fy = -F * sa;
+      // Backs off as the tyre reaches its best, and sooner the more of it is already busy turning
+      const most = 0.95 * Math.sqrt(Math.max(0.2, 1 - sa * sa));
+      this.ease[i] = careful && Math.abs(vf) > 1.5 ? clamp(this.ease[i] + dt * (Math.abs(sr) > most ? -30 : 10), 0.08, 1) : 1;
+      this.turnWheel(i, dt, driveT, brakeT, Fx, (F * hold) / (surf.peakSlip * ref));
 
       const roll = surf.drag * N * clamp(vf, -1, 1);
       const long = Fx - roll;
@@ -273,11 +314,23 @@ export class Car {
     this.rocks();
     road.collide?.(this, dt);
 
+    if (inp.boost && grounded > 1) {
+      const F = MASS * BOOST * clamp(1.25 - fwd / 62, 0, 1);
+      f[0] += m[6] * F; f[1] += m[7] * F; f[2] += m[8] * F;
+    }
+    this.angle = v > 3 ? -Math.atan2(side, fwd) : 0;
+    if (this.steerHelp) this.hold(dt, inp, grounded, fwd, drive, brake);
+
     // With help on, small brakes on single wheels take the swing out of the tail, as stability control does. They do
     // nothing with the handbrake pulled or in the air
-    if (this.steerHelp && grounded > 2 && fwd > 5 && !inp.handbrake) {
-      const asked = clamp((inp.steer * lock * fwd) / 2.44, -1.6, 1.6), over = this.wy - asked;
-      t[1] -= over * this.inertia[1] * SETTLE * (inp.steer * this.wy < 0 || Math.abs(inp.steer) < 0.15 ? 1 : 0.25) * this.surface.grip;
+    this.swung = inp.handbrake ? 1 : Math.max(0, this.swung - dt * 0.9);
+    if (this.steerHelp && grounded > 2 && fwd > 5 && !inp.handbrake && !this.drift) {
+      // No quicker a turn than the tyres can hold at this speed, with room left on loose ground for a slide
+      const { grip } = this.surface, most = Math.min(1.6, ((grip * spec.grip * G) / fwd) * (1.12 + (peakAngle - 0.13) * 4.5));
+      // Once it points further into the bend than the tyres like, it is only turned as fast as its path bends
+      const slip = -Math.atan2(side, fwd) * Math.sign(inp.steer), room = clamp(1.6 - slip / (peakAngle * (1.15 + this.swung)), 0, 1), path = ((f[0] * m[0] + f[2] * m[2]) / MASS) / fwd;
+      const full = clamp((inp.steer * lock * fwd) / 2.44, -most, most), asked = path + (full - path) * (Math.abs(inp.steer) < 0.15 || path * full <= 0 ? 1 : room), over = this.wy - asked, away = inp.steer * this.wy < 0 || Math.abs(inp.steer) < 0.15;
+      t[1] -= over * this.inertia[1] * SETTLE * (1 - this.swung * 0.6) * (away || over * this.wy > 0 ? 1 : 0.3) * Math.max(0.5, grip);
     }
 
     // Spin: into the car's own axes, divide by inertia, back out
@@ -313,6 +366,36 @@ export class Car {
     const l = Math.hypot(this.qx, this.qy, this.qz, this.qw);
     this.qx /= l; this.qy /= l; this.qz /= l; this.qw /= l;
     this.basis();
+  }
+
+  /**
+   * A drift: pull the handbrake while turning, then keep turning to stay in it. Turning in tightens it and points the
+   * car further round, easing the other way opens it out, and letting go straightens up. The tyres still do the sliding;
+   * this only trims the forces on them, by no more than a tyre could, so the car goes where a very good driver would put it.
+   */
+  private hold(dt: number, inp: CarInput, grounded: number, fwd: number, drive: number, brake: number): void {
+    const { f, t } = this, MASS = this.spec.mass, v = Math.hypot(this.vx, this.vz);
+    if (!this.drift) {
+      if (!inp.handbrake || grounded < 3 || fwd < 8 || Math.abs(inp.steer) < 0.35) return;
+      this.drift = Math.sign(inp.steer);
+      this.easing = 0;
+    }
+    const d = this.drift, into = inp.steer * d, slip = this.angle * d;
+    this.easing = into > 0.1 || (inp.handbrake && into > -0.6) ? 0 : this.easing + dt;
+    if (this.easing > (inp.handbrake ? 0.7 : 0.26) || v < 6 || fwd < 2 || brake > 0.5 || slip > 1.15) {
+      this.drift = 0;
+      this.swung = 0.15;
+      return;
+    }
+    if (grounded < 3) return;
+    const grip = this.surface.grip * this.spec.grip * G, aim = 0.38 + 0.19 * into + (inp.handbrake ? 0.07 : 0), ux = this.vx / v, uz = this.vz / v;
+    // Across its path: how tightly the slide bends
+    const bend = d * grip * (0.55 + 0.39 * into) * clamp(slip / 0.2, 0.35, 1), across = clamp(bend - (f[0] * uz - f[2] * ux) / MASS, -0.7 * grip, 0.7 * grip) * 0.85;
+    // Along it: with the power on, a slide costs only a little speed
+    const along = drive > 0.1 ? clamp(drive * 3.4 * (1 - v / 33) - 0.5 * into - (f[0] * ux + f[2] * uz) / MASS, 0, 0.9 * grip) * 0.85 : 0;
+    f[0] += (uz * across + ux * along) * MASS;
+    f[2] += (-ux * across + uz * along) * MASS;
+    t[1] -= (this.wy - bend / v - (aim - slip) * d * 4.6) * this.inertia[1] * 26;
   }
 
   private turnWheel(i: number, dt: number, drive: number, brake: number, Fx: number, slope: number): void {

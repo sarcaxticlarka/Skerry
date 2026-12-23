@@ -2,9 +2,10 @@ import * as THREE from "three";
 import { Clock, h, Live, svg } from "../../app/dom.ts";
 import { clamp01, damp, lerp, rng, wrapAngle } from "../../engine/math.ts";
 import { FixedStep } from "../../engine/loop.ts";
+import { Marks } from "../../engine/marks.ts";
 import { GroundShade, Kit, Parcels, scatter, skyCube } from "../../engine/kit.ts";
 import { aimSun, disposeScene } from "../../engine/stage.ts";
-import { Particles, Sea, Sky } from "../../engine/world.ts";
+import { Particles, Rainfall, Sea, Sky, Snowfall } from "../../engine/world.ts";
 import type { StyleEvent } from "./style.ts";
 import { feat, picked, setFeat, today } from "../feats.ts";
 import { carModel, cottage, INK, lighthouse, sheep, type CarModel } from "../models.ts";
@@ -12,6 +13,7 @@ import { RALLY_CARS } from "../registry.ts";
 import { CRAFT, type Kind } from "../roam/craft.ts";
 import { carOf } from "../roam/models.ts";
 import { firstLeg, isLong, longLeg, type LongRun } from "./long.ts";
+import { driftLeg, firstDrift, GRADES, BONUS, isDrift, type DriftRun } from "./trial.ts";
 import type { GameContext, GameModule, GameSession } from "../types.ts";
 import { CAR_HZ } from "./car.ts";
 import { STAGES } from "./levels.ts";
@@ -30,6 +32,10 @@ class RallySession implements GameSession {
   private readonly clock = new FixedStep(CAR_HZ);
   private readonly car: CarModel;
   private readonly run: LongRun | null;
+  private readonly trial: DriftRun | null;
+  private readonly marks = new Marks(900);
+  private readonly flame = new Particles(90, true);
+  private kick = 0;
   private readonly ghost = carModel(INK.white, true);
   private readonly ghostPath: number[] | null;
   private readonly terrain: Terrain;
@@ -37,8 +43,9 @@ class RallySession implements GameSession {
   private readonly sky: Sky;
   private readonly sea: Sea;
   private readonly sun: THREE.DirectionalLight;
-  private readonly dust = new Particles(260);
-  private readonly weather: THREE.LineSegments | THREE.Points | null;
+  private readonly dust = new Particles(420);
+  private readonly rain: Rainfall | null = null;
+  private readonly snow: Snowfall | null = null;
   private readonly hud: RallyHud;
   private readonly prev = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
   private readonly now = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
@@ -64,9 +71,10 @@ class RallySession implements GameSession {
   constructor(ctx: GameContext, level: number) {
     this.ctx = ctx;
     const run = (this.run = isLong(ctx.custom) ? ctx.custom : ctx.custom === "long" ? firstLeg(today()) : null), kind = picked(ctx.save, "washboard/car", RALLY_CARS) as Kind;
-    const stage = run ? longLeg(run.day, run.leg) : STAGES[level], l = stage.look;
+    const trial = (this.trial = isDrift(ctx.custom) ? ctx.custom : ctx.custom === "drift" ? firstDrift(today()) : null);
+    const stage = run ? longLeg(run.day, run.leg) : trial ? driftLeg(trial.day, trial.leg) : STAGES[level], l = stage.look;
     this.car = carOf(kind, { hopper: INK.red, mule: 0x3f6f7a, swift: INK.yellow }[kind as "hopper"]);
-    this.sim = new RallySim(stage, CRAFT[kind].spec, run);
+    this.sim = new RallySim(stage, CRAFT[kind].spec, run, trial);
     this.sim.car.steerHelp = ctx.settings.steerHelp;
     const { scene, sim } = this, { road } = sim;
     scene.fog = new THREE.Fog(l.fog, l.fogNear, l.fogFar);
@@ -77,7 +85,7 @@ class RallySession implements GameSession {
     this.sun = ctx.stage.sun(l.sun, l.sunPower, l.sky.sun[1] < 0.3 ? [l.sky.sun[0], 0.42, l.sky.sun[2]] : l.sky.sun, 38);
     scene.add(this.sky.mesh, this.sea.mesh, this.terrain.root, this.sun, this.sun.target, new THREE.HemisphereLight(l.ambientSky, l.ambientGround, l.ambient));
     this.dress(road, ctx.stage.spec.detail);
-    scene.add(this.car.root, this.dust.points, this.shade.mesh);
+    scene.add(this.car.root, this.dust.points, this.flame.points, this.marks.mesh, this.shade.mesh);
     const shine = skyCube(ctx.stage.renderer, this.sky, l.grass);
     scene.userData.free = [shine];
     this.car.paint.envMap = shine.texture;
@@ -87,11 +95,12 @@ class RallySession implements GameSession {
       lamp.target.position.set(0, -1.4, 18);
       this.car.body.add(lamp, lamp.target);
     }
-    this.ghostPath = run ? null : ctx.loadGhost();
+    this.ghostPath = run || trial ? null : ctx.loadGhost();
     this.ghost.root.visible = false;
     if (this.ghostPath) scene.add(this.ghost.root);
-    this.weather = this.makeWeather(ctx.stage.spec.detail);
-    this.hud = new RallyHud(ctx.hud, sim, this.ghostPath !== null, run);
+    if (stage.weather === "rain") scene.add((this.rain = new Rainfall(ctx.stage.spec.detail)).mesh);
+    if (stage.weather === "snow") scene.add((this.snow = new Snowfall(ctx.stage.spec.detail)).mesh);
+    this.hud = new RallyHud(ctx.hud, sim, this.ghostPath !== null, run, trial, ctx.touch);
     this.pose(this.now);
     this.pose(this.prev);
     this.camYaw = sim.car.yaw;
@@ -151,6 +160,19 @@ class RallySession implements GameSession {
       scene.add(m);
     }
 
+    // The corners of the drift trial: cones round the outside, and a line across the road where each one starts and ends
+    if (this.sim.zones.length) {
+      const cones = [], lines = [];
+      for (const z of this.sim.zones) {
+        for (let s = z.at; s <= z.end; s += 5) cones.push({ ...beside(s, -z.dir * (half + 0.6)), s: 1 });
+        for (const s of [z.at, z.end]) for (let off = -half + 0.6; off < half; off += 1.2) if (Math.round((off + half) / 1.2) & 1) lines.push({ ...beside(s, off), s: 1 });
+      }
+      scene.add(scatter(new Kit().box(0.44, 0.05, 0.44, INK.black, { at: [0, 0.03, 0] }).tube(0.17, 0.035, 0.62, 10, 0xe8622c, { at: [0, 0.35, 0] }).tube(0.125, 0.09, 0.14, 10, INK.white, { at: [0, 0.4, 0] }).geometry(), cones));
+      const paint = scatter(new Kit().box(1.2, 0.02, 0.7, INK.yellow, { at: [0, 0.035, 0] }).geometry(), lines);
+      paint.castShadow = false;
+      scene.add(paint);
+    }
+
     const tuft = new Kit();
     for (let i = 0; i < 5; i++) {
       const a = i * 1.256;
@@ -186,38 +208,6 @@ class RallySession implements GameSession {
     const lh = lighthouse(rock, [0, 5.5, 0], 1.5).mesh();
     lh.position.set(e.x, 0, e.z);
     scene.add(lh);
-  }
-
-  private makeWeather(detail: number): THREE.LineSegments | THREE.Points | null {
-    const kind = this.sim.road.level.weather;
-    if (kind !== "rain" && kind !== "snow") return null;
-    const rain = kind === "rain", n = Math.round((rain ? 1500 : 1100) * detail), r = rng(4), box = 34;
-    const pos = new Float32Array(n * (rain ? 6 : 3));
-    for (let i = 0; i < n; i++) {
-      const x = r() * box, y = r() * box, z = r() * box;
-      if (rain) pos.set([x, y, z, x, y + 0.9, z], i * 6);
-      else pos.set([x, y, z], i * 3);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    if (rain) g.setAttribute("tip", new THREE.BufferAttribute(Float32Array.from({ length: n * 2 }, (_, i) => i & 1), 1));
-    // Drops live in a box that wraps round the camera, all in the vertex shader
-    const m = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false,
-      uniforms: { uT: { value: 0 }, uCam: { value: new THREE.Vector3() }, uV: { value: new THREE.Vector3() }, uPx: { value: innerHeight } },
-      vertexShader: rain
-        ? `attribute float tip; uniform float uT; uniform vec3 uCam, uV; void main(){ vec3 b = position - vec3(0.0, tip*0.9, 0.0); vec3 fall = vec3(2.0,-21.0,1.0);
-           vec3 p = mod(b + fall*uT - uCam, 34.0) - 17.0 + uCam; p -= (fall - uV) * 0.035 * tip; gl_Position = projectionMatrix * viewMatrix * vec4(p,1.0); }`
-        : `uniform float uT, uPx; uniform vec3 uCam, uV; void main(){ vec3 b = position + vec3(sin(uT*0.7+position.y)*0.6, -1.9*uT, cos(uT*0.5+position.x)*0.6);
-           vec3 p = mod(b - uCam, 34.0) - 17.0 + uCam; vec4 mv = viewMatrix * vec4(p,1.0); gl_Position = projectionMatrix * mv; gl_PointSize = clamp(uPx*0.05/-mv.z, 1.5, 9.0); }`,
-      fragmentShader: rain
-        ? `void main(){ gl_FragColor = vec4(0.72,0.82,0.9,0.28); }`
-        : `void main(){ float d = length(gl_PointCoord-0.5); if (d > 0.5) discard; gl_FragColor = vec4(1.0,1.0,1.0,0.85); }`,
-    });
-    const o = rain ? new THREE.LineSegments(g, m) : new THREE.Points(g, m);
-    o.frustumCulled = false;
-    this.scene.add(o);
-    return o;
   }
 
   private pose(into: { p: THREE.Vector3; q: THREE.Quaternion }): void {
@@ -263,6 +253,7 @@ class RallySession implements GameSession {
     this.shade.mesh.instanceMatrix.needsUpdate = true;
     this.moveGhost();
     this.spray(dt);
+    this.burn(dt);
     this.moveCamera(dt);
     this.sounds();
     this.sky.update(this.t, this.camera);
@@ -271,14 +262,16 @@ class RallySession implements GameSession {
     this.grass.near(this.camera.position, 150);
     aimSun(this.sun, root.position.x, root.position.y, root.position.z);
     this.dust.update(dt, ctx.stage.renderer.domElement.height);
-    if (this.weather) {
-      const u = (this.weather.material as THREE.ShaderMaterial).uniforms;
-      u.uT.value = this.t;
-      u.uCam.value.copy(this.camera.position);
-      u.uV.value.set(car.vx, car.vy, car.vz);
-      u.uPx.value = ctx.stage.renderer.domElement.height;
-    }
+    this.flame.update(dt, ctx.stage.renderer.domElement.height);
+    this.rain?.update(this.t, 1, this.camera, car);
+    this.snow?.update(this.t, this.camera, ctx.stage.renderer.domElement.height);
     for (const e of sim.style.events.splice(0)) this.flourish(e);
+    const g = sim.graded;
+    if (g) {
+      sim.graded = null;
+      this.hud.say(GRADES[g.grade], g.grade ? `+${BONUS[g.grade]}` : "Slide it from line to line", g.grade ? "bank" : "drop");
+      for (let i = 0; i < g.grade; i++) ctx.audio.tone({ from: 660 * [1, 1.26, 1.5][i], dur: 0.25, level: 0.12, type: "triangle", delay: i * 0.07 });
+    }
     if (sim.gave) {
       this.hud.say(`+${sim.gave} seconds`, "", "bank");
       sim.gave = 0;
@@ -307,7 +300,7 @@ class RallySession implements GameSession {
   private flourish(e: StyleEvent): void {
     const { audio } = this.ctx;
     if (e.t === "trick") {
-      this.hud.say(e.name, `${this.sim.style.worth}${e.links > 1 ? `, ${e.links} in a row` : ""}`, "");
+      this.hud.say(e.name === "Drift" ? (e.points > 160 ? "Huge drift" : e.points > 80 ? "Long drift" : "Drift") : e.name, `${this.sim.style.worth}${e.links > 1 ? `, ${e.links} in a row` : ""}`, "");
       audio.tone({ from: 440 * 2 ** (Math.min(e.links, 8) / 6), dur: 0.12, level: 0.07, type: "triangle" });
     } else if (e.t === "bank") {
       this.hud.say(`+${e.points} style`, "", "bank");
@@ -317,6 +310,7 @@ class RallySession implements GameSession {
 
   /** One leg of the long road is over: on to the next, or that's the end of it */
   private onward(run: LongRun): void {
+    this.ctx.count("long", Math.round(Math.max(0, Math.min(this.sim.car.s, this.sim.road.finish) - this.sim.road.start)));
     const { sim, ctx } = this, metres = run.metres + Math.round(Math.max(0, Math.min(sim.car.s, sim.road.finish) - sim.road.start)), style = run.style + sim.style.total, time = run.time + sim.time;
     if (sim.phase === "finished") {
       const next: LongRun = { ...run, leg: run.leg + 1, clock: sim.clock, metres, style, time }, to = longLeg(next.day, next.leg);
@@ -332,8 +326,29 @@ class RallySession implements GameSession {
     });
   }
 
+  /** One road of the drift trial: enough points for the next, or that's the run */
+  private judged(was: DriftRun): void {
+    const { sim, ctx } = this, passed = sim.phase === "finished" && sim.score >= sim.goal, score = was.score + sim.score, perfect = was.perfect + sim.perfect, n = (x: number) => x.toLocaleString("en-GB");
+    ctx.count("corner", sim.perfect);
+    if (passed) {
+      const next: DriftRun = { ...was, leg: was.leg + 1, score, perfect }, to = driftLeg(next.day, next.leg);
+      return ctx.go(next, { kicker: `Drift Trial, ${n(score)} points so far`, title: to.name, hint: to.hint });
+    }
+    const id = "washboard/drift", before = feat(ctx.save, id), best = setFeat(ctx.save, id, score);
+    ctx.done({
+      kicker: "Drift Trial", title: best && before ? "Your best trial" : sim.phase === "finished" ? "Not enough smoke" : "Out of time", big: `${n(score)} points`,
+      note: `This road asked for ${n(sim.goal)} and you scored ${n(sim.score)}. ${best ? "That's your best run." : `Your best run is ${n(before)}.`} New roads tomorrow.`,
+      lines: [["Roads passed", String(was.leg - 1)], ["Perfect corners", String(perfect)], ["Best chain on this road", n(sim.style.best)]],
+      pay: ([["Score", Math.round(score / 60)], ["Perfect corners", perfect * 4], ["New best", best && before ? 50 : 0]] as [string, number][]).filter((p) => p[1]),
+      actions: [{ label: "Drift again", run: (s) => s.start("drift", { kicker: "Washboard", title: "Drift Trial", hint: "Handbrake and steer to start a slide. Steer to hold it." }) }, { label: "All stages", run: (s) => s.hub() }],
+    });
+  }
+
   private finish(): void {
     const { sim, ctx } = this, l = sim.road.level;
+    ctx.count("drift", sim.style.drifted);
+    ctx.count("nitro", Math.round(sim.boosted));
+    if (this.trial) return this.judged(this.trial);
     if (this.run) return this.onward(this.run);
     if (sim.phase === "timeout") {
       ctx.lose("Out of time", `The stage closes at ${l.limit} seconds. You were ${Math.round(sim.progress * 100)}% of the way.`);
@@ -363,20 +378,37 @@ class RallySession implements GameSession {
 
   private spray(dt: number): void {
     const { car, road } = this.sim;
+    // Rubber, or a rut: from any back wheel that is sliding
+    for (const i of [2, 3]) {
+      const w = HUBS[i], m = car.m, x = car.x + m[0] * w[0] + m[6] * w[2], z = car.z + m[2] * w[0] + m[8] * w[2], tar = road.surfaceNameAt(car.s) === "tarmac", on = car.load[i] > 200 && !car.offRoad ? clamp01((Math.max(car.slide[i], Math.abs(car.angle) > 0.2 ? 1.6 : 0) - 1.1) * 1.4) : 0;
+      this.marks.lay(i, on * (tar ? 1 : 0.45), x, road.heightAt(x, z) + 0.03, z, m[0], m[2], tar ? 0.04 : 0.16);
+    }
     this.dustDue -= dt;
     if (this.dustDue > 0 || car.airborne) return;
     this.dustDue = 0.022;
     const name = car.offRoad ? "grass" : road.surfaceNameAt(car.s), wet = road.level.weather === "rain";
-    if (name === "tarmac" && !wet && car.slide[2] < 1.4) return;
-    const color = wet ? 0xa9bccb : { tarmac: 0xd8d8d4, gravel: 0xd8c096, sand: 0xe8d3a0, snow: 0xffffff, grass: 0x9a8a5a }[name];
+    if (name === "tarmac" && !wet && car.slide[2] < 1.4 && !car.drift) return;
+    const color = wet ? 0xa9bccb : { tarmac: 0xeceeec, gravel: 0xd8c096, sand: 0xe8d3a0, snow: 0xffffff, grass: 0x9a8a5a }[name];
     const m = car.m;
     for (const i of [2, 3]) {
-      const force = clamp01((car.speed - 5) / 22) * 0.6 + clamp01(car.slide[i] - 0.7) * 0.7;
+      const smoke = car.drift !== 0 && name !== "snow", go = smoke ? 0.5 : 0.22, force = clamp01((car.speed - 5) / 22) * 0.6 + clamp01(car.slide[i] - 0.7) * 0.7 + (car.drift ? 0.5 : 0);
       if (Math.random() > force || car.load[i] < 200) continue;
       const w = HUBS[i], x = car.x + m[0] * w[0] + m[6] * (w[2] - 0.4), z = car.z + m[2] * w[0] + m[8] * (w[2] - 0.4);
-      this.dust.emit(x, road.heightAt(x, z) + 0.15, z, car.vx * 0.22 + (Math.random() - 0.5) * 2, 0.8 + Math.random() * 1.6, car.vz * 0.22 + (Math.random() - 0.5) * 2, {
-        color, size: 0.3, grow: wet ? 1.1 : 1.9, life: wet ? 0.45 : 0.95, opacity: 0.5, gravity: wet ? 5 : 0.4,
+      this.dust.emit(x, road.heightAt(x, z) + 0.15, z, car.vx * go + (Math.random() - 0.5) * 2, 0.8 + Math.random() * 1.6, car.vz * go + (Math.random() - 0.5) * 2, {
+        color, size: smoke ? 0.6 : 0.3, grow: wet ? 1.1 : smoke ? 3.4 : 1.9, life: wet ? 0.45 : smoke ? 1.25 : 0.95, opacity: smoke ? 0.62 : 0.5, gravity: wet ? 5 : 0.4,
       });
+    }
+  }
+
+  /** Nitro: blue flame from two pipes, a shove in the back and a hiss */
+  private burn(dt: number): void {
+    const { car, boosting } = this.sim, { m } = car;
+    if (boosting && this.kick < 0.05) this.ctx.audio.burst({ freq: 400, to: 2600, dur: 0.4, level: 0.3 });
+    this.kick = damp(this.kick, boosting ? 1 : 0, boosting ? 9 : 4, dt);
+    if (!boosting) return;
+    for (const side of [0.42, -0.42]) for (let k = 0; k < 2; k++) {
+      const back = -2.02 - Math.random() * 0.5, x = car.x + m[0] * side + m[3] * -0.28 + m[6] * back, y = car.y + m[1] * side + m[4] * -0.28 + m[7] * back, z = car.z + m[2] * side + m[5] * -0.28 + m[8] * back;
+      this.flame.emit(x, y, z, car.vx * 0.86, car.vy, car.vz * 0.86, { color: k ? 0x4aa8ff : 0xffc46a, size: 0.34, grow: -0.7, life: 0.16 + Math.random() * 0.1, opacity: 0.9 });
     }
   }
 
@@ -387,7 +419,7 @@ class RallySession implements GameSession {
     const travel = yaw + wrapAngle(Math.atan2(car.vx, car.vz) - yaw) * moving * 0.55;
     const fwd = car.vx * car.m[6] + car.vz * car.m[8];
     const into = clamp01((car.speed - 6) / 14) * wrapAngle(road.at(car.s + 9 + car.speed * 0.5).yaw - road.at(car.s).yaw) * 0.22;
-    this.camYaw += wrapAngle((fwd < -1 ? yaw : travel) + into - this.camYaw) * (1 - Math.exp(-5.2 * dt));
+    this.camYaw += wrapAngle((fwd < -1 ? yaw : travel) + into - this.camYaw) * (1 - Math.exp(-6.4 * dt));
     this.camY = damp(this.camY, p.y, car.airborne ? 5 : 11, dt);
     if (dt > 0) {
       const turn = Math.max(-2.5, Math.min(2.5, wrapAngle(this.camYaw - this.was.yaw) / dt));
@@ -396,7 +428,7 @@ class RallySession implements GameSession {
       this.was.fwd = fwd;
       this.was.yaw = this.camYaw;
     }
-    const fast = clamp01(car.speed / 38), back = lerp(6.3, 7.5, fast) + this.lag * 0.09, out = this.sway * -0.55;
+    const fast = clamp01(car.speed / 38), back = lerp(6.3, 7.5, fast) + this.lag * 0.09 + this.kick * 0.5, out = this.sway * -0.55;
     const x = p.x - Math.sin(this.camYaw) * back + Math.cos(this.camYaw) * out, z = p.z - Math.cos(this.camYaw) * back - Math.sin(this.camYaw) * out;
     const y = Math.max(this.camY + 2.6, road.heightAt(x, z) + 1.1);
     this.shake = damp(this.shake, 0, 7, dt);
@@ -409,14 +441,14 @@ class RallySession implements GameSession {
       this.ctx.audio.burst({ freq: 260, to: 60, dur: 0.22, level: 0.4 });
     }
     car.impact = car.landing = 0;
-    const s = this.ctx.settings.shake ? this.shake * 0.22 + fast * fast * 0.012 : 0;
+    const s = this.ctx.settings.shake ? this.shake * 0.22 + fast * fast * 0.012 + this.kick * 0.014 : 0;
     camera.position.set(x + Math.sin(this.t * 71) * s, y + Math.sin(this.t * 83) * s, z + Math.cos(this.t * 67) * s);
     this.look.set(p.x + Math.sin(this.camYaw) * 5, this.camY + 1.05, p.z + Math.cos(this.camYaw) * 5);
     camera.up.copy(UP);
     camera.lookAt(this.look);
     camera.rotateZ(this.sway * -0.022);
     const portrait = camera.aspect < 1 ? 14 : 0;
-    camera.fov = damp(camera.fov, lerp(56, 74, fast) + portrait, 4, dt);
+    camera.fov = damp(camera.fov, lerp(56, 74, fast) + portrait + this.kick * 9, 4, dt);
     camera.updateProjectionMatrix();
   }
 
@@ -427,9 +459,9 @@ class RallySession implements GameSession {
     const slip = Math.max(car.slide[2], car.slide[3], car.slide[0]), tar = road.surfaceNameAt(car.s) === "tarmac" && !car.offRoad;
     const roll = clamp01(car.speed / 32);
     if (car.airborne) this.tyres.set(0);
-    else if (tar) this.tyres.set(roll * 0.05 + clamp01(slip - 0.9) * 0.22 * roll, 700 + clamp01(slip - 0.9) * 700);
+    else if (tar) this.tyres.set(roll * 0.05 + clamp01(slip - 0.9) * (car.drift ? 0.3 : 0.22) * roll, 700 + clamp01(slip - 0.9) * 700);
     else this.tyres.set(roll * 0.3 + clamp01(slip - 0.7) * 0.16 * roll, 1300 + roll * 1500);
-    this.wind.set(roll * roll * 0.28, 300 + roll * 900);
+    this.wind.set(roll * roll * 0.28 + this.kick * 0.22, 300 + roll * 900 + this.kick * 1500);
   }
 
   dispose(): void {
@@ -463,6 +495,14 @@ class RallyHud {
   private readonly trickWorth = h("span", null);
   private trickFor = 0;
   private readonly run: LongRun | null;
+  private readonly trial: DriftRun | null;
+  private readonly tank = h("i", null);
+  private readonly nitro: HTMLElement;
+  private readonly meter: HTMLElement;
+  private readonly needle = h("i", null);
+  private readonly angle = new Live("drift-angle");
+  private readonly worth = new Live("drift-worth");
+  private readonly times = new Live("drift-times");
 
   /** One line above the dash: the slide, the jump, the time a gate gave */
   say(name: string, worth: string, kind: string): void {
@@ -474,9 +514,13 @@ class RallyHud {
     this.trickFor = kind ? 1.6 : 2.4;
   }
 
-  constructor(root: HTMLElement, sim: RallySim, ghost: boolean, run: LongRun | null) {
+  constructor(root: HTMLElement, sim: RallySim, ghost: boolean, run: LongRun | null, trial: DriftRun | null, touch: boolean) {
     this.sim = sim;
     this.run = run;
+    this.trial = trial;
+    this.nitro = h("div", { class: "rally-nitro", title: "Nitro: slides, jumps and close shaves fill it" }, h("span", null, touch ? "Nitro" : "Nitro, E"), h("div", null, this.tank));
+    this.meter = h("div", { class: "drift", "aria-hidden": "true" }, h("div", null, this.angle.el, this.worth.el, this.times.el), h("div", { class: "drift-arc" }, h("b", null), this.needle));
+    root.append(this.meter, this.nitro);
     this.trick.append(this.trickName, this.trickWorth);
     root.append(this.trick);
     this.note.append(this.arrow, this.jump, h("div", null, this.noteSeverity.el, this.noteDist.el));
@@ -492,11 +536,23 @@ class RallyHud {
   update(dt: number): void {
     const { sim } = this, { car, road } = sim, l = road.level;
     if (this.trickFor > 0 && (this.trickFor -= dt) <= 0) this.trick.classList.remove("on");
-    this.time.set(this.run ? Math.max(0, sim.clock) : sim.time);
-    this.time.el.classList.toggle("low", !!this.run && sim.clock < 6);
+    const timed = !!this.run || !!this.trial, { style } = sim, wide = Math.abs(car.angle) * 57.3, sliding = style.live > 0;
+    this.time.set(timed ? Math.max(0, sim.clock) : sim.time);
+    this.time.el.classList.toggle("low", timed && sim.clock < 6);
+    this.tank.style.transform = `scaleX(${sim.nitro.toFixed(3)})`;
+    this.nitro.classList.toggle("on", sim.boosting);
+    this.nitro.classList.toggle("full", sim.nitro > 0.99);
+    // Up while a slide or a chain is alive, and gone the moment it isn't
+    this.meter.classList.toggle("on", sim.phase === "driving" && (sliding || style.links > 0));
+    this.meter.classList.toggle("sliding", sliding);
+    this.angle.set(sliding ? `${Math.round(wide)}°` : "Chain");
+    this.worth.set((Math.round(style.points + style.live)).toLocaleString("en-GB"));
+    this.times.set(style.links || sliding ? `×${(sliding ? 1 + style.links * 0.5 : Math.max(1, 1 + (style.links - 1) * 0.5)).toFixed(1)}` : "");
+    this.needle.style.left = `${(50 - Math.max(-1, Math.min(1, car.angle / 0.75)) * 50).toFixed(1)}%`;
     const [goal, name] = sim.time <= l.fast ? [l.fast, "fast time"] : sim.time <= l.quick ? [l.quick, "quick time"] : [l.limit, "stage closes"];
-    this.target.set(this.run ? `leg ${this.run.leg}, ${((this.run.metres + Math.max(0, car.s - road.start)) / 1000).toFixed(1)} km` : `${name} ${goal}s`);
+    this.target.set(this.trial ? `${sim.score.toLocaleString("en-GB")} of ${sim.goal.toLocaleString("en-GB")} points` : this.run ? `leg ${this.run.leg}, ${((this.run.metres + Math.max(0, car.s - road.start)) / 1000).toFixed(1)} km` : `${name} ${goal}s`);
     this.speed.set(String(Math.round(car.speed * 3.6)));
+    this.target.el.classList.toggle("met", !!this.trial && sim.score >= sim.goal);
     this.bar.style.transform = `scaleX(${sim.progress.toFixed(3)})`;
     if (sim.phase === "countdown") this.big.set(String(Math.max(1, Math.ceil(sim.countdown))));
     else if (sim.phase === "driving") {

@@ -5,7 +5,8 @@ import { FrameLoop } from "../engine/loop.ts";
 import { damp } from "../engine/math.ts";
 import { browserStore, Save, type PageRules } from "../engine/save.ts";
 import { GP, pageRules } from "../games/gp/profile.ts";
-import { FEATS, feat, featRules, pick, picked, PICKS, pickRules } from "../games/feats.ts";
+import { count, log, LOG, logRules, type News } from "../games/daily.ts";
+import { FEATS, feat, featRules, pick, picked, PICKS, pickRules, today } from "../games/feats.ts";
 import { ROAM, roamRules } from "../games/roam/page.ts";
 import { Stage } from "../engine/stage.ts";
 import { gameById, GAMES } from "../games/registry.ts";
@@ -13,11 +14,12 @@ import type { Card, GameInfo, GameSession, Hub, Intro, Result } from "../games/t
 import { formatTime, h, svg } from "./dom.ts";
 import { flag, pennants } from "./flags.ts";
 import { Island } from "./island.ts";
+import { logbook } from "./logbook.ts";
 import { settingsSheet } from "./settings.ts";
 import { touchPad } from "./touch.ts";
 
 type Mode = "island" | "loading" | "playing" | "paused" | "over";
-const LETTER: Record<string, string> = { washboard: "W", lamplighter: "L", deadweight: "D", headwind: "H", shoreleave: "S" };
+const LETTER: Record<string, string> = { washboard: "W", lamplighter: "L", deadweight: "D", headwind: "H", shoreleave: "S", freewheel: "F" };
 /** What a game was started with: one of its numbered levels, or something its own screen put together */
 type What = { index: number } | { custom: unknown; intro: Intro };
 const ISLAND_SCORE: Score = { bpm: 74, root: 146.8, chords: [[0, 4, 7, 14], [-3, 0, 4, 12], [-7, 0, 5, 9], [-5, 2, 7, 11]], pattern: "x..x.x..x..x..x.", density: 0.55, decay: 1.1, lead: "triangle", pad: "sine" };
@@ -28,7 +30,7 @@ const SOUND = `<path d="M4 9h4l5-4v14l-5-4H4z"/><path class="wave" d="M16.5 8.5a
 
 /** Ties the engine, the menus and whichever game is running together */
 export class Shell {
-  private readonly save = new Save(browserStore(), { [GP]: pageRules as PageRules, [ROAM]: roamRules as PageRules, [FEATS]: featRules as PageRules, [PICKS]: pickRules as PageRules });
+  private readonly save = new Save(browserStore(), { [GP]: pageRules as PageRules, [ROAM]: roamRules as PageRules, [FEATS]: featRules as PageRules, [PICKS]: pickRules as PageRules, [LOG]: logRules as PageRules });
   private readonly input = new Input();
   private readonly audio = new Audio();
   private readonly stage: Stage;
@@ -37,6 +39,7 @@ export class Shell {
   private readonly screen = h("div", { class: "screen" });
   private readonly overlay = h("div", { class: "overlay" });
   private readonly live = h("div", { class: "sr", "aria-live": "polite" });
+  private readonly toasts = h("div", { class: "toasts", role: "status" });
   private island: Island | null = null;
   private session: GameSession | null = null;
   private mode: Mode = "island";
@@ -55,7 +58,8 @@ export class Shell {
   constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
     this.stage = new Stage(canvas);
     this.loop = new FrameLoop((dt, now) => this.frame(dt, now));
-    ui.append(this.hud, this.screen, this.overlay, this.live);
+    ui.append(this.hud, this.screen, this.overlay, this.toasts, this.live);
+    this.save.catchUp(GAMES);
     this.applySettings();
     this.stage.onResize = (a) => {
       this.fit(a);
@@ -182,13 +186,41 @@ export class Shell {
       ? [
           h("button", { class: "btn yellow big", type: "button", "data-first": true, onclick: () => this.start(next.game, next.level) }, h("b", null, "Continue playing"), h("span", null, `${next.game.name}, level ${next.level + 1}: ${next.game.levels[next.level].name}`)),
           h("button", { class: "btn plain-light", type: "button", onclick: () => this.askNew() }, "New game"),
+          this.logButton(),
         ]
-      : [h("button", { class: "btn yellow big", type: "button", "data-first": true, onclick: () => this.start(GAMES[0], 0) }, h("b", null, "Start playing"), h("span", null, "or pick a place on the island"))];
+      : [h("button", { class: "btn yellow big", type: "button", "data-first": true, onclick: () => this.start(GAMES[0], 0) }, h("b", null, "Start playing"), h("span", null, "or pick a place on the island")), this.logButton()];
     this.show(h("main", { class: "home" },
-      h("div", { class: "title" }, h("div", { class: "hoist", "aria-hidden": "true" }, [..."SKERRY"].map((c) => flag(c))), h("h1", null, "Skerry"), h("p", null, "Five games on one small, wet, windy island.")),
+      h("div", { class: "title" }, h("div", { class: "hoist", "aria-hidden": "true" }, [..."SKERRY"].map((c) => flag(c))), h("h1", null, "Skerry"), h("p", null, "Six games on one small, wet, windy island.")),
       this.signs.map((s) => s.el),
       h("div", { class: "actions" }, actions),
       this.tools()));
+  }
+
+  private logButton(): HTMLElement {
+    const l = log(this.save, today()), left = 3 - l.done.length;
+    return h("button", { class: "btn ink logbtn", type: "button", onclick: () => this.logbook() }, h("b", null, "Logbook"), h("span", null, left ? `Today: ${l.done.length} of 3 done` : l.streak > 1 ? `${l.streak} days in a row` : "Today's three are done"));
+  }
+  private logbook(): void {
+    const close = () => {
+      this.closeOverlay();
+      if (!this.place) this.home();
+    };
+    this.openOverlay(logbook(this.save, { close, go: (id) => { this.closeOverlay(); this.open(gameById(id)!); } }));
+  }
+
+  /** Something a game says happened: it may finish one of today's tasks, or earn a badge */
+  private count(what: string, n = 1): void {
+    this.tell(count(this.save, what, n, today()));
+  }
+  private tell(news: News[]): void {
+    news.forEach((e, i) => setTimeout(() => {
+      const el = h("div", { class: "toast" }, h("b", null, e.title), h("span", null, e.about), e.pay ? h("em", null, `+${e.pay}`) : null);
+      this.toasts.append(el);
+      this.audio.tone({ from: 784, dur: 0.3, level: 0.1, type: "triangle" });
+      this.audio.tone({ from: 1175, dur: 0.4, level: 0.1, type: "triangle", delay: 0.09 });
+      setTimeout(() => el.classList.add("off"), 4200);
+      setTimeout(() => el.remove(), 4600);
+    }, 300 + i * 700));
   }
 
   /** A new game never erases anything by itself: it only goes back to level 1 */
@@ -348,6 +380,7 @@ export class Shell {
         stage: this.stage, input: this.input, audio: this.audio, settings: this.save.data.settings, hud: this.hud, touch,
         save: this.save, custom: custom?.custom ?? null,
         win: (r) => this.win(r), lose: (t, w, pay) => this.lose(t, w, pay), done: (c) => this.done(c), go: (custom, intro) => void this.start(g, { custom, intro }), visit: (id) => { this.toIsland(); this.open(gameById(id)!); },
+        count: (what, n) => this.count(what, n),
         checkpoint: (data) => this.save.checkpoint({ game: g.id, level: level.id, data }),
         loadGhost: () => this.save.loadGhost(g.id, custom ? custom.intro.title : level.id),
         saveGhost: (points) => (custom ? this.save.saveGhost(g.id, custom.intro.title, points) : (this.pendingGhost = points)),
@@ -465,6 +498,7 @@ export class Shell {
   /** The end of anything that isn't a numbered level */
   private done(c: Card): void {
     const g = this.game!;
+    this.count(`play/${g.id}`);
     this.stopPlaying("over");
     const shell = { start: (custom: unknown, intro: Intro) => void this.start(g, { custom, intro }), hub: (tab?: string) => { this.closeOverlay(); this.toIsland(); this.open(g, tab); } };
     this.openOverlay(h("div", { class: `card result ${c.table ? "wide" : ""}`, role: "dialog", "aria-modal": "true", "aria-label": c.title },
@@ -481,6 +515,9 @@ export class Shell {
     const before = this.save.record(g.id, l.id)?.marks ?? 0, fresh = [0, 1, 2].filter((i) => (r.marks | 1) & (1 << i) & ~before).length;
     const pay = this.pay([...(fresh ? ([[fresh === 1 ? "A new mark" : `${fresh} new marks`, fresh * 50]] as [string, number][]) : r.pay ? [] : ([["Finished again", 15]] as [string, number][])), ...(r.pay ?? [])]);
     const { newBest } = this.save.complete(g.id, l.id, this.level, g.levels.length, r.marks, r.time);
+    this.count("win");
+    this.count(`win/${g.id}`);
+    this.count(`play/${g.id}`);
     if (newBest && this.pendingGhost) this.save.saveGhost(g.id, l.id, this.pendingGhost);
     this.stopPlaying("over");
     const last = this.level === g.levels.length - 1, rec = this.save.record(g.id, l.id)!;
@@ -501,6 +538,7 @@ export class Shell {
 
   private lose(title: string, why: string, pay?: [string, number][]): void {
     const g = this.game!;
+    this.count(`play/${g.id}`);
     this.stopPlaying("over");
     this.openOverlay(h("div", { class: "card", role: "dialog", "aria-modal": "true", "aria-label": title },
       h("p", null, `${g.name}, level ${this.level + 1}`), h("h2", null, title), h("p", null, why), this.pay(pay),

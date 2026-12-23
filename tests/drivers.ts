@@ -3,6 +3,8 @@ import { clamp, wrapAngle } from "../src/engine/math.ts";
 import { CARGO, type DockLevel } from "../src/games/cargo/levels.ts";
 import type { DockSim } from "../src/games/cargo/sim.ts";
 import type { RallySim } from "../src/games/rally/sim.ts";
+import { Rider } from "../src/games/climb/driver.ts";
+import type { ClimbSim } from "../src/games/climb/sim.ts";
 
 /** Plain-object controls for headless play */
 export class Hands implements Controls {
@@ -40,6 +42,19 @@ export function driveRally(sim: RallySim, hands: Hands, pace: number): void {
   };
 }
 
+/** Slides every corner: handbrake and wheel to start it, then steers the slide along the road. `nerve` is how fast it dares */
+export function driftRally(sim: RallySim, hands: Hands, nerve: number): void {
+  const { car, road } = sim, next = road.notes.find((n) => n.dir && n.end > car.s + 2);
+  driveRally(sim, hands, nerve);
+  if (!next || car.s < next.at - 3 - car.speed * 0.28) return;
+  const look = road.at(car.s + 6 + car.speed * 0.5), way = Math.atan2(car.vx, car.vz), d = next.dir, off = wrapAngle(Math.atan2(look.x - car.x, look.z - car.z) - way) * d;
+  const into = car.drift ? clamp(off * 4 - 0.35, -0.5, 1) : 1, steer = into * d;
+  hands.held.left = Math.max(0, steer);
+  hands.held.right = Math.max(0, -steer);
+  hands.held.act = 1;
+  if (hands.held.down) hands.held = { ...hands.held, down: car.drift ? 0 : 1, up: 0 };
+}
+
 /** A patient crane driver: goes to a spot, waits for the swing to die, lowers and lets go */
 export function driveCrane(sim: DockSim, hands: Hands, plan: number[]): void {
   hands.held = {};
@@ -55,7 +70,7 @@ export function driveCrane(sim: DockSim, hands: Hands, plan: number[]): void {
   const err = goal - b.x;
   // Chasing the load, not the target, is what kills a swing
   if (sim.level.wind && Math.abs(err) < 3 && Math.abs(b.vx) < 1) hands.trim = clamp(hands.trim + err * 0.0014, -4, 4);
-  const push = clamp(((goal + hands.trim - sim.trolley) * 0.9 + swing * 1.5) / 7.5, -1, 1);
+  const push = clamp(((goal + hands.trim - sim.trolley) * 0.9 + swing * 0.9) / 7.5, -1, 1);
   hands.held[push > 0 ? "right" : "left"] = Math.abs(push);
   if (Math.abs(err) < 0.6 * loose && Math.abs(b.vx) < 0.9) hands.held.down = 1;
   const c = CARGO[p.kind];
@@ -65,7 +80,7 @@ export function driveCrane(sim: DockSim, hands: Hands, plan: number[]): void {
   const gap = b.y - c.h / 2 - top;
   if (gap < 0.04) hands.held.down = 0;
   const resting = gap < 0.12 && Math.abs(err) < 0.7 * loose;
-  if (resting || (gap < 0.18 * Math.min(loose, 2.5) && Math.abs(err) < 0.22 * loose && Math.abs(b.vx - sim.ship.vx) < 0.35 * loose && Math.abs(sim.ship.w) < 0.08 * loose)) hands.pressed.add("act");
+  if (resting || (gap < 0.18 * Math.min(loose, 2.5) && Math.abs(err) < 0.12 * loose && Math.abs(b.vx - sim.ship.vx) < 0.35 * loose && Math.abs(sim.ship.w) < 0.08 * loose)) hands.pressed.add("act");
 }
 
 /** Works out where each piece goes: the lowest flat place that keeps her level */
@@ -103,4 +118,27 @@ export const PLANS: Record<string, number[]> = {
   "ice-boat": [-3.3, 3.3, -1, 1, 0, -2.7, 2.7],
   narrowboat: [-1.6, 1.6, -1.6, 1.6, 0, 0, 0],
   "storm-piano": [-0.4, -2.4, 2.7, -3.5, -1, 2.8, 0.5],
+  "coopers-boat": [-3.7, 3.7, -1.9, 0, 1.9, 0, -0.9],
+  "spare-parts": [-2.1, 1.9, -0.1, -2, 1.5, 0],
+  "cold-front": [-3.3, 3.8, -1, 1, 0, 2.6, -1],
+  "the-orchestra": [-1.4, 1.4, -1.3, 1.3, 0, 3.8, -3.9, 0],
 };
+
+/** Rides a trail as one of the club's riders would, through the player's own controls */
+export class ClimbHands extends Hands {
+  readonly rider: Rider;
+  readonly sim: ClimbSim;
+  constructor(sim: ClimbSim, skill: number) {
+    super();
+    this.sim = sim;
+    this.rider = new Rider(sim.bike, skill);
+  }
+  think(dt: number): void {
+    const { inp } = this.rider;
+    if (this.sim.phase !== "riding") return;
+    this.rider.think(dt, this.sim.bikes);
+    this.held = { left: Math.max(0, inp.steer), right: Math.max(0, -inp.steer), up: inp.pedal, down: inp.brake, gearUp: inp.sprint ? 1 : 0 };
+    if (inp.hop) this.pressed.add("act");
+    else this.pressed.delete("act");
+  }
+}

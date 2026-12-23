@@ -5,7 +5,7 @@ import { PLACES } from "./map.ts";
 
 export type Spot = [number, number];
 export type Step =
-  /** Get somewhere, and stop there. `load` and `drop` are what changes hands */
+  /** Get somewhere: driving through is enough, nobody has to stop. `load` and `drop` are what changes hands */
   | { do: "go"; to: string; say: string; load?: string; drop?: true }
   | { do: "gates"; gates: Spot[]; say: string }
   | { do: "rings"; rings: [number, number, number][]; say: string }
@@ -38,17 +38,17 @@ export interface Errand {
 export const ERRANDS: Errand[] = [
   {
     id: "first-boat", name: "First boat", hint: "Walk to the red Hopper, get in, and take the mail round", from: "Ada at the post office", done: "All three? Before noon? You'll do.",
-    kind: "hopper", start: { x: 288, z: 128, yaw: 0.6, foot: true }, care: "Bodywork", limit: 150, fast: 42, hour: 8.5, rain: 0, pay: 60,
+    kind: "hopper", start: { x: 288, z: 128, yaw: 0.6, foot: true }, care: "Bodywork", limit: 150, fast: 36, hour: 8.5, rain: 0, pay: 60,
     steps: [{ do: "go", to: "post", say: "Get in the Hopper and collect the mail", load: "Mail" }, { do: "go", to: "church", say: "Letters for the church" }, { do: "go", to: "pub", say: "And one for The Slack Tide", drop: true }],
   },
   {
     id: "on-ice", name: "On ice", hint: "The fish keeps, the boxes don't. Knocks cost you", from: "Tor at the fish market", done: "Still cold. Hotel's already asking who you are.",
-    kind: "mule", start: { x: 296, z: 160, yaw: -1.57 }, care: "Cargo", limit: 100, fast: 48, hour: 7, rain: 0, pay: 80,
+    kind: "mule", start: { x: 296, z: 160, yaw: -1.57 }, care: "Cargo", limit: 100, fast: 41, hour: 7, rain: 0, pay: 80,
     steps: [{ do: "go", to: "fish", say: "Load up at the fish market", load: "Four boxes" }, { do: "go", to: "hotel", say: "Two boxes for the Hotel Halyard" }, { do: "go", to: "camp", say: "The last two to the beach huts", drop: true }],
   },
   {
     id: "late-again", name: "Late again", hint: "A nervous passenger. Brake early and turn gently", from: "The minister", done: "I kept my eyes open for some of that.",
-    kind: "hopper", start: { x: 74, z: 50, yaw: 2.06 }, care: "Nerves", limit: 95, fast: 44, hour: 10.5, pay: 90,
+    kind: "hopper", start: { x: 74, z: 50, yaw: 2.06 }, care: "Nerves", limit: 95, fast: 41, hour: 10.5, pay: 90,
     steps: [{ do: "go", to: "school", say: "Pick up the minister at the school", load: "The minister" }, { do: "go", to: "farm", say: "A christening at Gull Farm, ten minutes ago", drop: true }],
   },
   {
@@ -73,18 +73,38 @@ export const ERRANDS: Errand[] = [
   },
   {
     id: "air-mail", name: "Air mail", hint: "Off the summit and through the rings. Dive to go faster, pull up to climb", from: "Ada at the post office", done: "It arrived before the van. Twice.",
-    kind: "glider", start: { x: -224, z: -118, yaw: -0.65 }, care: "Bodywork", limit: 70, fast: 30, hour: 12, rain: 0, pay: 120,
+    kind: "glider", start: { x: -238, z: -106, yaw: -0.6 }, care: "Bodywork", limit: 70, fast: 30, hour: 12, rain: 0, pay: 120,
     steps: [{ do: "rings", say: "Fly through the rings", rings: [[-268, 66, -58], [-290, 54, 24], [-272, 44, 96], [-222, 34, 162]] }, { do: "land", at: [-150, 256], r: 32, say: "Put it down on Long Sand" }],
   },
   {
     id: "seed-eggs", name: "Two hundred eggs", hint: "Down the hill road from the summit, on gravel, with eggs", from: "Mo at Gull Farm", done: "A hundred and … I'll stop counting.",
-    kind: "mule", start: { x: -160, z: -62, yaw: -2.0 }, care: "Cargo", limit: 170, fast: 88, hour: 6.4, rain: 0.6, pay: 140,
+    kind: "mule", start: { x: -160, z: -62, yaw: -2.0 }, care: "Cargo", limit: 170, fast: 80, hour: 6.4, rain: 0.6, pay: 140,
     steps: [{ do: "go", to: "light", say: "The keeper's hens have been busy. Collect the eggs", load: "200 eggs" }, { do: "go", to: "quarry", say: "Gently now. Half for the quarry" }, { do: "go", to: "pub", say: "The rest to The Slack Tide", drop: true }],
   },
   {
     id: "storm-light", name: "Storm light", hint: "Night, rain, and the great light is out. Get oil to the summit", from: "The keeper", done: "There. They can see us again.",
-    kind: "hopper", start: { x: 290, z: 150, yaw: -1.57 }, care: "Cargo", limit: 190, fast: 100, hour: 23.2, rain: 1, pay: 200,
+    kind: "hopper", start: { x: 290, z: 150, yaw: -1.57 }, care: "Cargo", limit: 190, fast: 93, hour: 23.2, rain: 1, pay: 200,
     steps: [{ do: "go", to: "dock", say: "Fetch the oil from the crane dock", load: "Lamp oil" }, { do: "go", to: "light", say: "Up the hill road, to the summit light", drop: true }],
+  },
+  {
+    id: "last-orders", name: "Last orders", hint: "Three regulars, three beds. They have all had the fish. Drive gently", from: "The landlord", done: "Nobody was sick? Free lemonade for life.",
+    kind: "hopper", start: { x: 34, z: 92, yaw: 0.2 }, care: "Nerves", limit: 190, fast: 90, hour: 22.6, pay: 160,
+    steps: [{ do: "go", to: "pub", say: "Collect the regulars from The Slack Tide", load: "Three regulars" }, { do: "go", to: "hotel", say: "The first one is staying at the hotel" }, { do: "go", to: "farm", say: "Mo's brother, to Gull Farm" }, { do: "go", to: "school", say: "And the teacher, to the school", drop: true }],
+  },
+  {
+    id: "crab-pots", name: "Crab pots", hint: "Out past the point in the launch. Line up the next pot before you reach this one", from: "Tor at the fish market", done: "Forty crabs and no dents. I'll be honest, I'd bet on dents.",
+    kind: "boat", start: { x: 322, z: 172, yaw: 0 }, care: "Hull", limit: 140, fast: 76, hour: 5.8, rain: 0.3, pay: 170,
+    steps: [{ do: "gates", say: "Lift every pot, then home", gates: [[352, 226], [392, 262], [360, 310], [300, 296], [252, 330], [292, 368], [222, 392], [150, 356], [92, 392], [40, 350], [120, 322], [204, 346], [300, 330], [380, 296], [402, 222], [352, 150]] }],
+  },
+  {
+    id: "second-post", name: "Second post", hint: "Off the summit the other way. Keep your height, the airstrip is further than it looks", from: "Ada at the post office", done: "Two deliveries by air. I'm ordering you a hat.",
+    kind: "glider", start: { x: -170, z: -151, yaw: 1.85 }, care: "Bodywork", limit: 70, fast: 27, hour: 16.5, rain: 0, pay: 170,
+    steps: [{ do: "rings", say: "Fly through the rings", rings: [[-128, 66, -178], [-60, 54, -226], [8, 42, -216], [54, 31, -174]] }, { do: "land", at: [104, -130], r: 38, say: "Put it down on the old airstrip" }],
+  },
+  {
+    id: "grand-round", name: "The grand round", hint: "Every letter box on the island, in one go, against the ferry's clock", from: "Ada at the post office", done: "That's the whole island. Sit down. No, really, sit down.",
+    kind: "hopper", start: { x: 112, z: 46, yaw: 1.19 }, care: "Bodywork", limit: 330, fast: 185, hour: 14, rain: 0, pay: 260,
+    steps: [{ do: "go", to: "post", say: "Collect the lot from the post office", load: "All the post" }, { do: "go", to: "tower", say: "Across to the old tower" }, { do: "go", to: "north", say: "North Stores" }, { do: "go", to: "cove", say: "Kelp Cove" }, { do: "go", to: "point", say: "West Point" }, { do: "go", to: "farm", say: "Gull Farm" }, { do: "go", to: "hotel", say: "And the hotel, before the ferry goes", drop: true }],
   },
 ];
 export const ERRAND_INFO: LevelInfo[] = ERRANDS.map(({ id, name, hint }) => ({ id, name, hint }));

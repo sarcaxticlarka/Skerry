@@ -1,14 +1,15 @@
 # Skerry
 
-Five games on one small, wet, windy island. Runs in a browser, needs no account, saves on your device.
+Six games on one small, wet, windy island. Runs in a browser, needs no account, saves on your device.
 
 | Game | What it is | Content |
 | --- | --- | --- |
-| **Shore Leave** | The whole island, open: walk, drive three cars, take a boat out or glide off the summit, and do jobs for the people who live there | 10 errands, endless odd jobs, hidden floats, jumps |
-| **Headwind** | Open-wheel racing: career, endless season, a daily lap, free races, pit stops, two on one keyboard, up to eight online | 12 career events, then no end |
-| **Washboard** | Rally driving against the clock on gravel, sand, snow and wet tarmac. Points for style, three cars | 6 levels, and the Long Road: a new endless road every day |
-| **Lamplighter** | A platformer: climb six towers and light their lamps. An umbrella to float on | 6 levels, and the Long Stair: a new endless tower every day |
-| **Deadweight** | A crane puzzle: load a boat without tipping it over. Gentle landings pay | 8 levels, and the Night Shift: ships until you've lost three pieces |
+| **Shore Leave** | The whole island, open: walk, drive three cars, take a boat out or glide off the summit, and do jobs for the people who live there | 14 errands, endless odd jobs, hidden floats, jumps |
+| **Headwind** | Open-wheel racing: career, endless season, a daily lap, free races, pit stops, two on one keyboard, up to eight online | 15 career events, then no end |
+| **Freewheel** | Mountain cycling, seen over the handlebars: down a ridge one wheel wide with air on both sides, under a town that hangs upside down, then up the zigzags on your own legs. Backflips, spins and more off the jumps | 15 levels, and the Long Climb: a new mountain with no top every day |
+| **Washboard** | Rally driving against the clock on gravel, sand, snow and wet tarmac. Drifts you can steer, nitro to earn and burn, three cars | 10 levels, the Drift Trial, and the Long Road: new roads every day |
+| **Lamplighter** | A platformer: climb old towers and light their lamps. An umbrella to float on | 9 levels, and the Long Stair: a new endless tower every day |
+| **Deadweight** | A crane puzzle: load a boat without tipping it over. Gentle landings pay | 12 levels, and the Night Shift: ships until you've lost three pieces |
 
 ## Run it
 
@@ -43,19 +44,27 @@ It listens on port 8080, or whatever `PORT` says, and prints the addresses other
 
 ## Controls
 
-| | Shore Leave | Headwind | Washboard | Lamplighter | Deadweight |
-| --- | --- | --- | --- | --- | --- |
-| Left / right (A, D) | Turn | Steer | Steer | Walk | Move the crane |
-| Up / down (W, S) | Go / brake or back | Accelerate / brake | Accelerate / brake | – / drop through planks | Raise / lower |
-| Space (K) | Jump, or handbrake | Battery boost | Handbrake | Jump. Hold in the air to float | Let go |
-| Q / E | E: take or give up a job, use a door | Gear down / up | | | |
-| F | Get in or out | Open the wing | | | |
-| X | | Call a pit stop, and choose tyres | | | |
-| C | | Change camera | | | |
-| R | Back to the road | Back to the road | Back to the road | Back to the last lamp | |
-| Esc (P) | Pause | Pause | Pause | Pause | Pause |
+| | Shore Leave | Headwind | Freewheel | Washboard | Lamplighter | Deadweight |
+| --- | --- | --- | --- | --- | --- | --- |
+| Left / right (A, D) | Turn | Steer | Steer | Steer | Walk | Move the crane |
+| Up / down (W, S) | Go / brake or back | Accelerate / brake | Pedal / brake | Accelerate / brake | – / drop through planks | Raise / lower |
+| Space (K) | Jump, or drift | Battery boost | Hop. Again in the air: a trick | Drift | Jump. Hold in the air to float | Let go |
+| Q / E | E: take or give up a job, use a door | Gear down / up | Sprint (or Shift) | Nitro (or Shift) | | |
+| F | Get in or out | Open the wing | | | | |
+| X | | Call a pit stop, and choose tyres | | | | |
+| C | | Change camera | Over the bars, or from behind | | | |
+| R | Back to the road | Back to the road | Back to the path | Back to the road | Back to the last lamp | |
+| Esc (P) | Pause | Pause | Pause | Pause | Pause | Pause |
 
 Keys can be changed in Settings. Gamepads and touch screens work too. Settings also has the picture quality and a frame limit: 30 a second keeps a laptop coolest.
+
+In the cars, hold brake to stop. Keep holding, or press it again, to go backwards. **Driving help** in Settings stops the brakes locking and steadies the wheel; turn it off for the bare car.
+
+**Drifting** (Washboard, and the cars in Shore Leave): tap Space while turning, then keep turning to hold the slide. Steer further in to tighten it, steer out with Space held to open it up, and let go to straighten. In Washboard slides, jumps and close shaves fill the nitro. Drifting needs the driving help on; without it Space is a plain handbrake.
+
+**Tricks** (Freewheel): hop off the lip of a jump, then press Space again in the air. With the brake held it is a backflip, with left or right a full spin, and on its own a Superman, for as long as you hold it. Landing one rests your legs. Two in one jump are worth more than two.
+
+**The logbook**, on the first screen, has three tasks a day, 18 badges, your rank and your best runs.
 
 ## How it's put together
 
@@ -103,13 +112,17 @@ tests/        bots that play the games, plus save and room tests
 
 `src/services/index.ts` has two interfaces, `Identity` and `Leaderboards`. The game only talks to those, and both are kept on the device today. To add accounts or shared times, write a version that calls your server and swap it in there; no game code changes. Before trusting times from the internet, have the server check them: a lap can be replayed from its inputs, because the physics gives the same answer every time.
 
+### Add a daily task or a badge
+
+Both are lists in `src/games/daily.ts`. A game reports what happened with `ctx.count("drift", 240)` and knows nothing about tasks; the list says which count it watches and how much is needed. `win/<game>` and `play/<game>` are counted for every game already.
+
 ### Add a level
 
 Add an entry to that game's `levels.ts`, then run `npm test`. The bots will say if it can't be finished. A new dock also needs a loading plan in `tests/drivers.ts`, and a new tower needs a `checkTower` line in a tower test file.
 
 - Shore Leave's errands are steps in `jobs.ts` (go here, herd these, fly through those), and `npm test` does each one.
-- The rest of this list is for the three level-based games. Washboard roads are written as pace notes, Lamplighter towers as blocks on a grid, Deadweight docks as a cargo list and a boat.
-- Keep a level's `id` once it has shipped: saves use it.
+- The rest of this list is for the four level-based games. Washboard roads and Freewheel trails are written as pace notes (a trail adds the slope of each piece), Lamplighter towers as blocks on a grid, Deadweight docks as a cargo list and a boat.
+- Keep a level's `id` once it has shipped: saves use it. Put new levels at the end of the list: anyone who had finished the last one finds the next open.
 
 ### Add a game
 

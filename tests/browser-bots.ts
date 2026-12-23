@@ -3,17 +3,18 @@
  *   const b = await import("/tests/browser-bots.ts"); b.attach(skerry.session); skerry.step(10)
  */
 import type { TowerLevel } from "../src/games/lamp/levels.ts";
-import { driveCrane, driveRally, Hands, planLoad, PLANS } from "./drivers.ts";
+import { ClimbHands, driveCrane, driveRally, Hands, planLoad, PLANS } from "./drivers.ts";
 import { solve } from "./solver.ts";
 
 // Reaches into the session on purpose: this is a test tool
 export function attach(session: any, pace = 0.6): void {
-  const { sim, ctx } = session, hands = new Hands(), step = sim.step.bind(sim);
+  const { sim, ctx } = session, hands = sim.bike ? new ClimbHands(sim, pace) : new Hands(), step = sim.step.bind(sim);
   let plan: { dir: number; jump: boolean }[] = [], k = 0, stop = 0, was = false;
   const level: TowerLevel | undefined = sim.map?.level, stops = level ? [...level.lamps, level.goal] : [];
   ctx.input.value = (a: string) => hands.value(a as never);
   sim.step = (dt: number) => {
-    if (sim.car) driveRally(sim, hands, pace);
+    if (hands instanceof ClimbHands) hands.think(dt);
+    else if (sim.car) driveRally(sim, hands, pace);
     else if (sim.ship) driveCrane(sim, hands, PLANS[sim.level.id]);
     else if (level) {
       if (k >= plan.length * 9 && stop < stops.length && sim.state.p.ground) {

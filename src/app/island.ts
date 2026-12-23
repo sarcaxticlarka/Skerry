@@ -19,10 +19,11 @@ const SHOTS: Record<string, Shot> = {
   shoreleave: { from: [34, 10, 44], at: [12, 5, 12], night: 0 },
   washboard: { from: [-27, 9, 38], at: [-9, 4.5, 13], night: 0 },
   lamplighter: { from: [-39, 15, 27], at: [-19, 17.5, -10], night: 1 },
+  freewheel: { from: [-2, 15, 22], at: [5, 7.5, -14], night: 0 },
   deadweight: { from: [15, 11, 46], at: [23, 5.2, 14], night: 0.22 },
 };
 /** Where each game's sign stands */
-export const SIGNS: Record<string, V> = { shoreleave: [16, 6.5, 16], headwind: [9, 10, 4], washboard: [-6, 6.4, 20], lamplighter: [-4, 17.5, -12], deadweight: [28, 17.5, 15] };
+export const SIGNS: Record<string, V> = { shoreleave: [16, 6.5, 16], headwind: [9, 10, 4], freewheel: [5, 12.5, -14], washboard: [-6, 6.4, 20], lamplighter: [-4, 17.5, -12], deadweight: [28, 17.5, 15] };
 
 const C = (h: number) => new THREE.Color(h);
 const DAY = { top: C(0x2a86a6), hor: C(0xd3ebe2), deep: C(0x15616f), shallow: C(0x3f9e9f), fog: C(0xc3e0da), sun: C(0xfff1d2), sky: C(0xa9d4e0), ground: C(0x74734a), power: 3.1, amb: 1.6, stars: 0, clouds: 1 };

@@ -4,7 +4,7 @@ import type { Car } from "./car.ts";
  * Points for driving well enough to show off. Slides, jumps and close shaves join into a chain while each follows the
  * last inside a couple of seconds, and every new link makes the whole chain worth more. Hit something and it's gone.
  */
-export type Trick = "Slide" | "Air" | "Close shave" | "Clean landing";
+export type Trick = "Drift" | "Air" | "Close shave" | "Clean landing";
 export type StyleEvent = { t: "trick"; name: Trick; points: number; links: number } | { t: "bank"; points: number; links: number } | { t: "drop"; points: number };
 const HOLD = 2.4;
 
@@ -15,6 +15,8 @@ export class Style {
   points = 0;
   links = 0;
   left = 0;
+  /** Everything drifted, whether or not the chain it was in survived */
+  drifted = 0;
   events: StyleEvent[] = [];
   private slide = 0;
   private air = 0;
@@ -42,7 +44,10 @@ export class Style {
       this.air = 0;
       if (angle > 0.2 && car.speed > 9 && ahead > 0 && !car.offRoad) this.slide += dt * Math.min(1, angle / 0.45) * (car.speed / 18);
       else if (this.slide > 0) {
-        if (this.slide > 0.5) this.add("Slide", Math.round(this.slide * 40));
+        if (this.slide > 0.5) {
+          this.drifted += Math.round(this.slide * 40);
+          this.add("Drift", Math.round(this.slide * 40));
+        }
         this.slide = 0;
       }
     }
@@ -66,7 +71,17 @@ export class Style {
     this.events.push({ t: "trick", name, points, links: this.links });
   }
 
+  /** What the slide going on now would add, and what the chain would multiply it by */
+  get live(): number {
+    return this.slide > 0.5 ? Math.round(this.slide * 40) : 0;
+  }
+  get times(): number {
+    return 1 + this.links * 0.5;
+  }
+
   bank(): void {
+    if (this.slide > 0.5) this.add("Drift", this.live);
+    this.slide = 0;
     if (!this.links) return;
     const got = Math.round(this.points * (1 + (this.links - 1) * 0.5));
     this.total += got;

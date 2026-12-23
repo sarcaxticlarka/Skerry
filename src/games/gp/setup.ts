@@ -72,7 +72,7 @@ export interface Licence {
   name: string;
   about: string;
 }
-/** Every three events a licence is earned, and the car does less for you from then on */
+/** Each of the first three sets of three events earns a licence, and the car does less for you from then on */
 export const LICENCES: Licence[] = [
   { name: "Deckhand", about: "The car helps with everything" },
   { name: "Mate", about: "You open the wing. Tyres wear, and cutting corners costs time" },
@@ -104,6 +104,9 @@ export const CAREER: CareerEvent[] = [
   ev("bare-hands", "Bare Hands", "No help from here on. Too much throttle spins you, too much brake locks up.", { circuit: circuit(4, { length: 2500, corners: 12, twist: 0.5, half: 7, hills: 14 }), theme: "moor", cls: "cutter", rules: MASTER, skill: 66, rivals: 7, laps: 5, seed: 20 }),
   ev("floodlight", "Floodlight", "Brick, walls and darkness. The fast way round is a hand's width from the wall.", { circuit: circuit(22, { length: 2400, corners: 12, twist: 0.6, half: 6.2, hills: 3, walls: true }), theme: "harbour", road: "brick", cls: "clipper", rules: MASTER, skill: 69, rivals: 7, laps: 5, seed: 21 }),
   ev("the-widow", "The Widow", "Rain on the old mountain road, in the fastest car there is.", { circuit: circuit(20, { length: 2900, corners: 14, twist: 0.7, half: 6.6, hills: 22 }), theme: "caldera", cls: "clipper", wet: 0.7, rules: MASTER, skill: 70, rivals: 7, laps: 5, seed: 22 }),
+  ev("black-ice", "Black Ice", "A frozen fjord. Brake twice as early, and turn before you think you should.", { circuit: circuit(26, { length: 2200, corners: 9, twist: 0.3, half: 7.6, hills: 6 }), theme: "fjord", road: "ice", cls: "cutter", rules: MASTER, skill: 66, rivals: 7, laps: 4, seed: 23 }),
+  ev("long-shadow", "Long Shadow", "Eight laps of hot sand. One stop for tyres beats none, if you pick the lap.", { circuit: circuit(24, { length: 2300, corners: 10, twist: 0.45, half: 7, hills: 9 }), theme: "dunes", cls: "cutter", rules: { ...MASTER, wear: 1.3 }, skill: 70, rivals: 7, laps: 8, seed: 24 }),
+  ev("headwind", "Headwind", "The whole coast, the fastest cars, the best drivers. Everything you have learnt.", { circuit: circuit(28, { length: 3000, corners: 14, twist: 0.55, half: 7, hills: 16 }), cls: "clipper", rules: MASTER, skill: 64, rivals: 7, laps: 5, seed: 25 }),
 ];
 export const licenceOf = (event: number): number => Math.min(3, Math.floor(event / 3));
 

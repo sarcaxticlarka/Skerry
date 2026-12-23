@@ -1,5 +1,6 @@
 import type { Controls } from "../../engine/input.ts";
 import { clamp, clamp01, damp, lerp, rng, wrapAngle } from "../../engine/math.ts";
+import { wheel } from "../../engine/steer.ts";
 import { seaHeight } from "../../engine/world.ts";
 import { Car, type CarInput } from "../rally/car.ts";
 import { Boat, CRAFT, Glider, type Kind } from "./craft.ts";
@@ -8,6 +9,10 @@ import { Island, PLACES, STEP, type RoadLine } from "./map.ts";
 
 export const ROAM_HZ = 240;
 export const FOOT_R = 0.36;
+/** Metres from a job's stop at which it counts: wide enough to take at full speed from anywhere on the road */
+export const STOP_R = 10;
+/** The quickest anybody on foot can move, m/s: they jump clear, but they never blink from place to place */
+const DASH = 6.5;
 const CAR_CIRCLE = 0.84;
 
 export interface Craft {
@@ -34,7 +39,10 @@ export interface Traffic {
   ox: number; oz: number; oa: number; vx: number; vz: number; va: number;
   shaken: number;
 }
-export interface Folk { road: number; s: number; dir: 1 | -1; side: 1 | -1; pace: number; hop: number; x: number; y: number; z: number; yaw: number; stride: number; look: number }
+/** Someone out walking. They have a place to be beside the road, and walk to it on their own two feet */
+export interface Folk { road: number; s: number; dir: 1 | -1; side: 1 | -1; pace: number; x: number; y: number; z: number; yaw: number; stride: number; look: number;
+  /** Moving now, m/s; and seconds before they go back to their walk after getting out of the way */
+  vx: number; vz: number; wary: number }
 export interface Sheep { x: number; y: number; z: number; yaw: number; v: number; home: Spot; idle: number }
 export interface Loose { kind: "cone" | "crate" | "churn"; x: number; y: number; z: number; yaw: number; tip: number; vx: number; vy: number; vz: number; va: number; vt: number; sx: number; sz: number; syaw: number; moving: boolean }
 
@@ -113,7 +121,7 @@ export class RoamSim {
     for (let i = 0; i < 12; i++) this.traffic.push({ s: ((i + r() * 0.5) / 12) * coast.length, dir: i % 2 ? 1 : -1, v: 11, want: 10.5 + r() * 4, model: (i % 3) as 0 | 1 | 2, color: i, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, ox: 0, oz: 0, oa: 0, vx: 0, vz: 0, va: 0, shaken: 0 });
     for (let i = 0; i < 20; i++) {
       const road = i < 14 ? 1 : 0, l = this.land.roads[road];
-      this.folk.push({ road, s: road ? 20 + r() * (l.length - 40) : r() < 0.5 ? r() * 90 : 250 + r() * 80, dir: r() < 0.5 ? 1 : -1, side: i % 2 ? 1 : -1, pace: 1.1 + r() * 0.6, hop: 0, x: 0, y: 0, z: 0, yaw: 0, stride: r() * 9, look: i });
+      this.folk.push({ road, s: road ? 20 + r() * (l.length - 40) : r() < 0.5 ? r() * 90 : 250 + r() * 80, dir: r() < 0.5 ? 1 : -1, side: i % 2 ? 1 : -1, pace: 1.1 + r() * 0.6, x: 0, y: 0, z: 0, yaw: 0, stride: r() * 9, look: i, vx: 0, vz: 0, wary: 0 });
     }
     for (let i = 0; i < 7; i++) this.sheep.push({ x: -60 + Math.cos(i) * 5, y: 0, z: 134 + Math.sin(i * 2.4) * 5, yaw: r() * 6, v: 0, home: [-60 + Math.cos(i) * 5, 134 + Math.sin(i * 2.4) * 5], idle: r() * 5 });
     const put = (kind: Loose["kind"], x: number, z: number, yaw = r() * 6) => this.loose.push({ kind, x, y: this.land.heightAt(x, z), z, yaw, tip: 0, vx: 0, vy: 0, vz: 0, va: 0, vt: 0, sx: x, sz: z, syaw: yaw, moving: false });
@@ -123,6 +131,7 @@ export class RoamSim {
     for (let i = 0; i < 8; i++) put("crate", 294 + (i % 3) * 1.3, 104 + Math.floor(i / 3) * 1.3, 0);
     for (const [x, z] of [[176, 86], [128, 54], [96, 46], [58, 72], [42, 108], [-92, 82], [-94, 83], [-96, 82], [-56, -252], [52, 206], [-88, 226], [210, 130]] as const) put("churn", x, z);
     this.moveTraffic(0);
+    for (const f of this.folk) Object.assign(f, this.beat(f));
     this.moveFolk(0);
     this.moveSheep(0);
   }
@@ -177,7 +186,7 @@ export class RoamSim {
       return { x: p.x, z: p.z, r: 3 };
     }
     const s = k.errand.steps[k.step];
-    if (s.do === "go") return { x: PLACES[s.to].x, z: PLACES[s.to].z, r: 7 };
+    if (s.do === "go") return { x: PLACES[s.to].x, z: PLACES[s.to].z, r: STOP_R };
     if (s.do === "gates") return { x: s.gates[k.n][0], z: s.gates[k.n][1], r: 9 };
     if (s.do === "rings") return { x: s.rings[k.n][0], y: s.rings[k.n][1], z: s.rings[k.n][2], r: 11 };
     if (s.do === "land") return { x: s.at[0], z: s.at[1], r: s.r };
@@ -216,7 +225,7 @@ export class RoamSim {
     let next = false;
     if (s.do === "go") {
       const p = PLACES[s.to];
-      next = here && !!(k.vehicle || this.riding) && Math.hypot(p.x - x, p.z - z) < 8 && this.speed < 2.2;
+      next = here && !!(k.vehicle || this.riding) && Math.hypot(p.x - x, p.z - z) < STOP_R;
     } else if (s.do === "gates") {
       const [gx, gz] = s.gates[k.n];
       if (here && Math.hypot(gx - x, gz - z) < 9.5) next = ++k.n === s.gates.length;
@@ -339,10 +348,10 @@ export class RoamSim {
     const wx = l > 0.1 ? (iz * s + ix * k) / Math.max(1, l) : 0, wz = l > 0.1 ? (iz * k - ix * s) / Math.max(1, l) : 0;
     // Uphill is slower, by how steep it is the way you are going
     const e = 0.5, up = l > 0.1 ? (land.heightAt(me.x + wx * e, me.z + wz * e) - floor) / e : 0;
-    const pace = (me.swim ? 2.4 : 6.2) * (me.ground ? clamp(1 - Math.max(0, up) * 0.55, 0.3, 1) : 1), rate = me.ground || me.swim ? 11 : 2.2;
+    const pace = (me.swim ? 2.4 : 6.2) * (me.ground ? clamp(1 - Math.max(0, up) * 0.55, 0.3, 1) : 1), rate = me.swim ? 9 : me.ground ? 15 : 3.4;
     me.vx = damp(me.vx, wx * pace, rate, dt);
     me.vz = damp(me.vz, wz * pace, rate, dt);
-    if (l > 0.1) me.yaw += wrapAngle(Math.atan2(wx, wz) - me.yaw) * (1 - Math.exp(-12 * dt));
+    if (l > 0.1) me.yaw += wrapAngle(Math.atan2(wx, wz) - me.yaw) * (1 - Math.exp(-16 * dt));
     if (c.take("act") && (me.ground || me.swim)) {
       me.vy = me.swim ? 3.4 : 5.6;
       me.ground = false;
@@ -400,7 +409,7 @@ export class RoamSim {
     const v = this.riding, { inp } = this, steer = c.value("left") - c.value("right");
     if (!v) this.walk(dt, c);
     else {
-      inp.steer = damp(inp.steer, steer, 14, dt);
+      inp.steer = wheel(inp.steer, steer, dt);
       inp.throttle = damp(inp.throttle, c.value("up"), 18, dt);
       inp.brake = damp(inp.brake, c.value("down"), 18, dt);
       inp.handbrake = c.value("act") > 0.4;
@@ -454,7 +463,7 @@ export class RoamSim {
     if (this.task?.errand.care === "Nerves" && this.task.step > 0) {
       const gx = (car.vx - this.lastSpeed[0]) / dt, gz = (car.vz - this.lastSpeed[1]) / dt, g = Math.hypot(gx, gz);
       this.shaking = damp(this.shaking, Math.min(g, 25), 5, dt);
-      this.wear(Math.max(0, this.shaking - 6) * 1.5 * dt);
+      this.wear(Math.max(0, this.shaking - 8) * 1.3 * dt);
     }
     this.lastSpeed = [car.vx, car.vz];
     // Jumps
@@ -564,14 +573,15 @@ export class RoamSim {
       o.vx *= grip; o.vz *= grip; o.va *= grip;
       o.ox += o.vx * dt; o.oz += o.vz * dt; o.oa += o.va * dt;
       if (o.shaken <= 0) {
-        const back = Math.exp(-0.9 * dt);
+        // Only as fast as it is driving, so it is seen to steer back and never slides home sideways
+        const far = Math.hypot(o.ox, o.oz), back = far > 1e-3 ? Math.max(0, 1 - (Math.min(far * 0.9, 0.4 + o.v * 0.22) * dt) / far) : 0;
         o.ox *= back; o.oz *= back;
-        o.oa = wrapAngle(o.oa) * back;
+        o.oa = wrapAngle(o.oa) * Math.exp(-1.1 * dt);
       }
       const lane = o.dir * 2.05;
       o.x = here.x + Math.cos(here.yaw) * lane + o.ox;
       o.z = here.z - Math.sin(here.yaw) * lane + o.oz;
-      o.y = o.ox * o.ox + o.oz * o.oz > 0.3 ? this.land.heightAt(o.x, o.z) : here.y;
+      o.y = lerp(here.y, this.land.heightAt(o.x, o.z), clamp01(Math.hypot(o.ox, o.oz) * 1.5));
       o.yaw = here.yaw + (o.dir < 0 ? Math.PI : 0) + o.oa;
       o.pitch = -here.pitch * o.dir;
       if (!mine || Math.abs(mine.x - o.x) + Math.abs(mine.z - o.z) > 7 || Math.abs(mine.y - 0.6 - o.y) > 1.7) {
@@ -582,7 +592,10 @@ export class RoamSim {
       for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
         const dx = mine.x + mine.m[6] * i * 1.1 - o.x - s * j * 1.1, dz = mine.z + mine.m[8] * i * 1.1 - o.z - c * j * 1.1, d = Math.hypot(dx, dz) || 1e-6, deep = CAR_CIRCLE * 2 - d;
         if (deep <= 0) continue;
-        const nx = dx / d, nz = dz / d, push = mine.bump(nx, nz, deep * 0.6, i * 1.1, 0.05, ovx, ovz) / 1150;
+        const nx = dx / d, nz = dz / d, push = mine.bump(nx, nz, deep * 0.6, i * 1.1, 0.05, ovx, ovz) / 2300;
+        // Two cars of about a weight: each takes half the blow
+        mine.vx -= nx * push;
+        mine.vz -= nz * push;
         o.ox -= nx * deep * 0.4;
         o.oz -= nz * deep * 0.4;
         o.x -= nx * deep * 0.4;
@@ -598,37 +611,72 @@ export class RoamSim {
     }
   }
 
-  /** People walk beside the road and always see you coming: they are out of the way before you get there */
+  /** Where someone out walking means to be: on the verge, going along with their road */
+  private beat(f: Folk): { x: number; z: number; yaw: number } {
+    const l = this.land.roads[f.road], p = this.roadPoint(l, f.s), off = f.side * (l.width / 2 + 1.5);
+    return { x: p.x + Math.cos(p.yaw) * off, z: p.z - Math.sin(p.yaw) * off, yaw: p.yaw + (f.dir < 0 ? Math.PI : 0) };
+  }
+
+  /**
+   * People see a car coming in good time and step out of its path, to whichever side is nearer. Everything they do is a
+   * speed, never a new position, so they can be seen doing it; then they look round and walk back to where they were.
+   */
   private moveFolk(dt: number): void {
     const v = this.riding?.car ?? null;
     for (const f of this.folk) {
-      const l = this.land.roads[f.road], p = this.roadPoint(l, f.s);
-      let hop = 0;
-      if (v && v.speed > 2.5) {
-        const dx = f.x - v.x, dz = f.z - v.z, d = Math.hypot(dx, dz), to = (dx * v.vx + dz * v.vz) / (d * v.speed + 1e-6);
-        if (d < 5 + v.speed * 0.55 && to > 0.55) hop = 3.2;
-      }
-      f.hop = damp(f.hop, hop, hop > f.hop ? 7 : 1.2, dt);
-      const off = f.side * (l.width / 2 + 1.5 + f.hop), pace = f.hop > 0.4 ? 0 : f.pace;
-      f.s += f.dir * pace * dt;
+      const l = this.land.roads[f.road];
+      f.wary = Math.max(0, f.wary - dt);
+      const calm = f.wary <= 0, to = this.beat(f), hx = to.x - f.x, hz = to.z - f.z, home = Math.hypot(hx, hz);
+      // Their walk waits for them until they are nearly back on it
+      if (calm && home < 1.2) f.s += f.dir * f.pace * dt;
       if (!l.loop && (f.s < 14 || f.s > l.length - 14)) f.dir = f.s < 14 ? 1 : -1;
       if (l.loop && f.s > 350) f.dir = -1;
       if (l.loop && f.s < 4) f.dir = 1;
-      f.stride += (pace + Math.abs(hop - f.hop) * 2) * dt * 2.1;
-      f.x = p.x + Math.cos(p.yaw) * off;
-      f.z = p.z - Math.sin(p.yaw) * off;
-      if (v) {
-        // Whatever happens, never under the wheels
-        for (let k = -1; k <= 1; k++) {
-          const dx = f.x - v.x - v.m[6] * k * 1.1, dz = f.z - v.z - v.m[8] * k * 1.1, d = Math.hypot(dx, dz) || 1e-6;
-          if (d < 1.5) {
-            f.x += (dx / d) * (1.5 - d);
-            f.z += (dz / d) * (1.5 - d);
-          }
+      let wx = 0, wz = 0, quick = 5;
+      if (calm) {
+        const pace = home < 1.2 ? f.pace + home : Math.min(2.4, f.pace + 0.8);
+        wx = (hx / (home || 1)) * pace;
+        wz = (hz / (home || 1)) * pace;
+      }
+      if (v && v.speed > 2) {
+        // How far along the car's path they are, and how far to the side of it
+        const ux = v.vx / v.speed, uz = v.vz / v.speed, dx = f.x - v.x, dz = f.z - v.z, ahead = dx * ux + dz * uz, aside = dx * uz - dz * ux, clear = 2.3;
+        if (ahead > -2.5 && ahead < 5 + v.speed * 1.5 && Math.abs(aside) < clear) {
+          // Dead ahead, away from the road is the better way to go
+          const side = Math.abs(aside) > 0.35 ? Math.sign(aside) : Math.sign((f.x - to.x || dx) * uz - (f.z - to.z || dz) * ux) || 1, left = Math.max(0.15, ahead / v.speed), need = clamp(((clear - Math.abs(aside)) / left) * 1.5, 2.2, DASH);
+          wx = uz * side * need;
+          wz = -ux * side * need;
+          quick = 16;
+          f.wary = 0.9 + (f.look % 5) * 0.12;
         }
       }
+      f.vx = damp(f.vx, wx, quick, dt);
+      f.vz = damp(f.vz, wz, quick, dt);
+      if (v) for (let k = -1; k <= 1; k++) {
+        // Caught by a bumper all the same: carried off by it at the car's own speed, and a hop clear
+        const dx = f.x - v.x - v.m[6] * k * 1.1, dz = f.z - v.z - v.m[8] * k * 1.1, d = Math.hypot(dx, dz) || 1e-6, deep = CAR_CIRCLE + FOOT_R - d;
+        if (deep <= 0) continue;
+        const nx = dx / d, nz = dz / d, into = (v.vx - f.vx) * nx + (v.vz - f.vz) * nz, out = Math.min(deep, (Math.max(0, into) + 3) * dt);
+        f.x += nx * out;
+        f.z += nz * out;
+        if (into > 0) {
+          f.vx += nx * into;
+          f.vz += nz * into;
+        }
+        f.wary = 1.4;
+      }
+      f.x += f.vx * dt;
+      f.z += f.vz * dt;
+      const h = this.land.hit(f.x, f.z, FOOT_R, this.land.ground(f.x, f.z) + 0.3);
+      if (h) {
+        const out = Math.min(h.deep, DASH * dt);
+        f.x += h.nx * out;
+        f.z += h.nz * out;
+      }
+      const going = Math.hypot(f.vx, f.vz);
+      f.stride += going * dt * 2.1;
       f.y = this.land.heightAt(f.x, f.z);
-      const face = f.hop > 0.3 && v ? Math.atan2(v.x - f.x, v.z - f.z) : p.yaw + (f.dir < 0 ? Math.PI : 0);
+      const face = f.wary > 0 && going < 1.5 && v ? Math.atan2(v.x - f.x, v.z - f.z) : going > 0.3 ? Math.atan2(f.vx, f.vz) : to.yaw;
       f.yaw += wrapAngle(face - f.yaw) * (1 - Math.exp(-9 * dt));
     }
   }

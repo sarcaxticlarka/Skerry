@@ -102,7 +102,7 @@ class Paddock implements Hub {
     const { save } = this.ctx, g = save.game(GP), now = Math.min(g.unlocked, CAREER.length - 1);
     const rows: HTMLElement[] = [];
     CAREER.forEach((e, i) => {
-      if (i % 3 === 0) {
+      if (i % 3 === 0 && i / 3 < LICENCES.length) {
         const l = LICENCES[licenceOf(i)], open = i <= g.unlocked;
         rows.push(h("li", { class: `licence ${open ? "" : "shut"}` }, h("b", null, l.name), h("span", null, l.about)));
       }

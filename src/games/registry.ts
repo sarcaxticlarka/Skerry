@@ -1,4 +1,5 @@
 import { DOCKS } from "./cargo/levels.ts";
+import { TRAILS } from "./climb/levels.ts";
 import { TOWERS } from "./lamp/levels.ts";
 import { CAREER } from "./gp/setup.ts";
 import { STAGES } from "./rally/levels.ts";
@@ -28,7 +29,7 @@ export const GAMES: GameInfo[] = [
     id: "shoreleave", name: "Shore Leave", genre: "Open island", driving: true,
     blurb: "A whole island to walk, drive, sail and fly over, with people on it who need things done.",
     marks: ["Get the job done", "Keep it in good shape", "Beat the time"],
-    controls: [[["left", "right"], "Steer, or walk"], [["up"], "Go, or dive"], [["down"], "Brake, or pull up"], [["act"], "Jump, or handbrake"], [["wing"], "Get in or out"], [["gearUp"], "Take a job"], [["gearDown"], "Radio"], [["camera"], "Change view"], [["reset"], "Back to the road"]],
+    controls: [[["left", "right"], "Steer, or walk"], [["up"], "Go, or dive"], [["down"], "Brake, or pull up"], [["act"], "Jump, or drift: tap while turning"], [["wing"], "Get in or out"], [["gearUp"], "Take a job"], [["gearDown"], "Radio"], [["camera"], "Change view"], [["reset"], "Back to the road"]],
     levels: ERRAND_INFO,
     modes: [{ id: "free", name: "Roam the island", hint: "No clock. Odd jobs, ramps, hidden floats, and the way in to every other game" }],
     score: { bpm: 88, root: 130.8, chords: [[0, 4, 11, 14], [-3, 4, 7, 12], [-10, -3, 5, 9], [-5, 2, 5, 11]], pattern: "x..x.x..x.x...x.", density: 0.7, decay: 0.7, lead: "triangle", pad: "sine" },
@@ -45,13 +46,23 @@ export const GAMES: GameInfo[] = [
     hub: async () => (await import("./gp/hub.ts")).default,
   },
   {
+    id: "freewheel", name: "Freewheel", genre: "Mountain cycling", driving: true,
+    blurb: "A bicycle, a ridge one wheel wide, and a very long way down on both sides. Then you have to ride back up.",
+    marks: ["Reach the end", "Never come off", "Beat the time"],
+    controls: [[["left", "right"], "Steer"], [["up"], "Pedal"], [["gearUp", "gearDown"], "Hold to sprint, or Shift: it burns your legs"], [["down"], "Brake"], [["act"], "Hop, and again in the air for a trick"], [["camera"], "Change view"], [["reset"], "Back to the path"]],
+    levels: TRAILS.map(info),
+    modes: [{ id: "climb", name: "The Long Climb", hint: "A mountain with no top, and a broom wagon behind you. A new one every day", unit: "m" }],
+    score: { bpm: 84, root: 155.6, chords: [[0, 4, 7, 14], [-5, 2, 7, 11], [-3, 4, 9, 12], [-7, 0, 5, 9]], pattern: "x.x.xx.x..x.x.x.", density: 0.62, decay: 0.6, lead: "triangle", pad: "sine" },
+    load: async () => (await import("./climb/index.ts")).default,
+  },
+  {
     id: "washboard", name: "Washboard", genre: "Rally driving", driving: true,
-    blurb: "Six stages against the clock, on gravel, sand, ice and wet tarmac. Every surface lets go differently.",
+    blurb: "Ten stages against the clock, on gravel, sand, ice and wet tarmac. Slide the corners, fill the nitro, and use it.",
     marks: ["Finish the stage", "Beat the quick time", "Beat the fast time"],
-    controls: [[["left", "right"], "Steer"], [["up"], "Accelerate"], [["down"], "Brake, then reverse"], [["act"], "Handbrake"], [["reset"], "Back to the road"]],
+    controls: [[["left", "right"], "Steer"], [["up"], "Accelerate"], [["down"], "Brake, then reverse"], [["act"], "Tap while turning: drift. Steer to hold it"], [["gearUp", "gearDown"], "Nitro"], [["reset"], "Back to the road"]],
     levels: STAGES.map(info),
     picks: { slot: "washboard/car", title: "Car", items: RALLY_CARS },
-    modes: [{ id: "long", name: "The Long Road", hint: "Island after island until the clock runs out. A new road every day", unit: "m" }],
+    modes: [{ id: "drift", name: "Drift Trial", hint: "Nothing but corners, and only sliding counts. Each road asks for more points than the last", unit: "points" }, { id: "long", name: "The Long Road", hint: "Island after island until the clock runs out. A new road every day", unit: "m" }],
     score: { bpm: 92, root: 146.8, chords: [[0, 7, 10, 14], [-4, 3, 7, 10], [-7, 0, 5, 9], [-2, 5, 10, 14]], pattern: "x.xx.xx.x.x.xx.x", density: 0.6, decay: 0.5, lead: "triangle", pad: "triangle" },
     load: async () => (await import("./rally/index.ts")).default,
   },

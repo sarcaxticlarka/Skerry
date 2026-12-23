@@ -3,8 +3,8 @@ import type { FrameCap, Quality, Save } from "../engine/save.ts";
 import { h } from "./dom.ts";
 
 const ACTION_NAMES: Record<Action, string> = {
-  left: "Left", right: "Right", up: "Up, accelerate", down: "Down, brake", act: "Jump, handbrake, boost", reset: "Recover", pause: "Pause",
-  gearUp: "Gear up, or take a job", gearDown: "Gear down, or radio", wing: "Open the wing, or a door", camera: "Change view", pit: "Call a pit stop",
+  left: "Left", right: "Right", up: "Up, accelerate", down: "Down, brake", act: "Jump, hop, handbrake, boost", reset: "Recover", pause: "Pause",
+  gearUp: "Gear up, sprint, or take a job", gearDown: "Gear down, sprint, or radio", wing: "Open the wing, or a door", camera: "Change view", pit: "Call a pit stop",
 };
 
 /** The settings sheet, opened from the island and from the pause menu alike */
@@ -113,6 +113,6 @@ export function settingsSheet(save: Save, o: { change(): void; close(): void; re
     h("div", { class: "cols" },
       h("section", null, h("h3", null, "Sound"), toggle("Mute", "", () => s.muted, (v) => (s.muted = v)), slider("Overall", "master"), slider("Music", "music"), slider("Effects", "effects"),
         h("h3", null, "Picture"), quality, frames, toggle("Camera shake", "", () => s.shake, (v) => (s.shake = v)),
-        h("h3", null, "Washboard"), toggle("Steering help", "Turns the wheels into a slide for you", () => s.steerHelp, (v) => (s.steerHelp = v))),
+        h("h3", null, "Driving and riding"), toggle("Driving help", "Brakes that never lock, and a steadying hand on the wheel or the bars", () => s.steerHelp, (v) => (s.steerHelp = v))),
       h("section", null, h("h3", null, "Keys"), keys, h("p", { class: "fine" }, "A gamepad works too: stick or d-pad, triggers, A, Y and Start. In a race, the bumpers change gear, X opens the wing, B changes the view and Back calls a pit stop."), h("h3", null, "Save"), danger)));
 }

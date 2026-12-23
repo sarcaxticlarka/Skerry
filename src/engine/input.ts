@@ -1,4 +1,5 @@
 import { clamp01 } from "./math.ts";
+import { stick } from "./steer.ts";
 
 /** Every game reads the same actions; what they do is up to the game. The last three are for driving only. */
 export const ACTIONS = ["left", "right", "up", "down", "act", "reset", "pause", "gearUp", "gearDown", "wing", "camera", "pit"] as const;
@@ -32,7 +33,7 @@ export interface Controls {
 function readPad(pad: Gamepad, driving: boolean): [Action, number][] {
   const b = (i: number) => pad.buttons[i]?.value ?? 0;
   const dead = (v: number) => clamp01((Math.abs(v) - 0.14) / 0.82) * Math.sign(v);
-  const x = dead(pad.axes[0] ?? 0), y = dead(pad.axes[1] ?? 0);
+  const lean = dead(pad.axes[0] ?? 0), x = driving ? stick(lean) : lean, y = dead(pad.axes[1] ?? 0);
   return ([
     ["left", Math.max(b(14), -x)],
     ["right", Math.max(b(15), x)],
@@ -47,6 +48,9 @@ function readPad(pad: Gamepad, driving: boolean): [Action, number][] {
     ["pit", b(8)],
   ] as [Action, number][]).map(([a, v]) => [a, Math.max(0, v)]);
 }
+
+/** Frames an unused press is kept */
+const STALE = 4;
 
 export class Input implements Controls {
   device: Device = "keyboard";
@@ -63,7 +67,8 @@ export class Input implements Controls {
   private readonly keys = new Set<string>();
   private readonly touch = new Map<Action, number>();
   private readonly pad = new Map<Action, number>();
-  private readonly edges = new Set<Action>();
+  /** Presses nobody has used yet, and how many frames ago each was made */
+  private readonly edges = new Map<Action, number>();
   private padPause = false;
 
   constructor() {
@@ -82,7 +87,7 @@ export class Input implements Controls {
     this.setDevice("keyboard");
     this.keys.add(e.code);
     if (action === "pause") this.onPause();
-    else this.edges.add(action);
+    else this.edges.set(action, 0);
   };
 
   private setDevice(d: Device): void {
@@ -95,12 +100,15 @@ export class Input implements Controls {
   setTouch(a: Action, v: number): void {
     const was = this.touch.get(a) ?? 0;
     this.setDevice("touch");
-    if (v > 0.3 && was <= 0.3) this.edges.add(a);
+    if (v > 0.3 && was <= 0.3) this.edges.set(a, 0);
     this.touch.set(a, v);
   }
 
   /** Once per frame: browsers only expose gamepads by polling */
   poll(): void {
+    // A press that meant nothing when it was made is forgotten, not saved up for whatever comes next
+    for (const [a, age] of this.edges) if (age >= STALE) this.edges.delete(a);
+      else this.edges.set(a, age + 1);
     const pad = navigator.getGamepads?.().find((p) => p?.connected && p.mapping === "standard");
     if (!pad) {
       if (this.pad.size) this.pad.clear();
@@ -109,7 +117,7 @@ export class Input implements Controls {
     for (const [a, v] of readPad(pad, this.driving)) {
       if (v > 0.5 && (this.pad.get(a) ?? 0) <= 0.5) {
         this.setDevice("gamepad");
-        this.edges.add(a);
+        this.edges.set(a, 0);
       }
       this.pad.set(a, v);
     }

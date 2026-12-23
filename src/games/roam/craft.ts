@@ -37,9 +37,9 @@ export class Boat implements Pose {
     this.y += this.vy * dt;
     if (this.wet) {
       fwd += (gas * 9.6 - brake * 6 - fwd * 0.16 - fwd * Math.abs(fwd) * 0.0135) * dt;
-      side *= Math.exp(-(1.5 + Math.abs(fwd) * 0.05) * dt);
+      side *= Math.exp(-(2 + Math.abs(fwd) * 0.06) * dt);
       const bite = clamp(fwd / 7, -0.6, 1);
-      this.turn = damp(this.turn, steer * bite * (1.25 - 0.45 * clamp01(fwd / 26)), 3.4, dt);
+      this.turn = damp(this.turn, steer * bite * (1.3 - 0.45 * clamp01(fwd / 26)), 7.5, dt);
     }
     this.yaw += this.turn * dt;
     const s2 = Math.sin(this.yaw), c2 = Math.cos(this.yaw);
@@ -91,7 +91,7 @@ export class Glider implements Pose {
     const slow = clamp01((9.5 - this.v) / 2.5); // Too slow, and the nose drops whatever the pilot wants
     const want = -0.105 - dive * 0.42 + pull * 0.42;
     this.pitch = damp(this.pitch, want * (1 - slow) - 0.42 * slow, 2.1, dt);
-    this.roll = damp(this.roll, steer * 0.82, 2.4, dt);
+    this.roll = damp(this.roll, steer * 0.82, 4.6, dt);
     this.v += (-G * Math.sin(this.pitch) - this.v * this.v * 0.0061 * (1 + this.roll * this.roll * 0.35)) * dt;
     this.v = Math.max(4, this.v);
     this.yaw += ((G * Math.tan(this.roll)) / this.v) * dt * 0.85;

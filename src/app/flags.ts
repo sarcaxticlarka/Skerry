@@ -12,6 +12,7 @@ const FLAGS: Record<string, string> = {
   W: box(0, 0, 60, 48, B) + box(10, 9, 40, 30, W) + box(21, 17, 18, 14, R),
   L: box(0, 0, 30, 24, Y) + box(30, 0, 30, 24, K) + box(0, 24, 30, 24, K) + box(30, 24, 30, 24, Y),
   H: box(0, 0, 30, 48, W) + box(30, 0, 30, 48, R),
+  F: box(0, 0, 60, 48, W) + `<path d="M30 0l30 24-30 24L0 24z" fill="${R}"/>`,
   D: box(0, 0, 60, 48, Y) + box(0, 12, 60, 24, B),
 };
 export const flag = (letter: string, cls = "flag"): SVGSVGElement => svg("0 0 60 48", FLAGS[letter], cls);

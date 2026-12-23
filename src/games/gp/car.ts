@@ -1,4 +1,5 @@
 import { approach, clamp, clamp01, damp, lerp, noise2, wrapAngle } from "../../engine/math.ts";
+import { wheel } from "../../engine/steer.ts";
 import { ALL_AIDS, ROADS, STOCK, TYRES, type Aids, type CarClass, type CarInput, type Conditions, type Tune, type TyreId } from "./spec.ts";
 import type { Track } from "./track.ts";
 
@@ -30,6 +31,8 @@ const PEAK_ANGLE = 0.115, PEAK_RATIO = 0.1, FALLOFF = 0.24;
 const HEAT_MASS = 6200;
 /** How hard the steering help works against the car turning more than its path: radians of tyre angle per rad/s */
 const CATCH = 0.2;
+/** And, once the hands are straight, against any turning at all */
+const STRAIGHTEN = 0.22;
 export const MAX_STEER = 0.36;
 
 const curve = (s: number) => (s < 1 ? s * (1.5 - 0.5 * s * s) : 1 - FALLOFF * (1 - Math.exp(-(s - 1) * 0.55)));
@@ -65,6 +68,8 @@ export class Car {
   /** Metres round the lap, and to the left of the road's middle */
   s = 0; lat = 0;
   steer = 0;
+  /** Where the driver's hands are, following the keys, -1..1 */
+  private hand = 0;
   throttle = 0; brake = 0;
   speed = 0;
   gear = 1;
@@ -111,7 +116,7 @@ export class Car {
     const p = this.track.place(s, lat);
     this.x = p.x; this.z = p.z; this.yaw = p.yaw;
     this.vx = Math.sin(p.yaw) * speed; this.vz = Math.cos(p.yaw) * speed;
-    this.spinRate = this.steer = this.heave = this.pitch = this.roll = this.vHeave = this.vPitch = this.vRoll = 0;
+    this.hand = this.spinRate = this.steer = this.heave = this.pitch = this.roll = this.vHeave = this.vPitch = this.vRoll = 0;
     this.spin.fill(speed / R);
     this.s = ((s % this.track.length) + this.track.length) % this.track.length;
     this.lat = lat;
@@ -332,14 +337,16 @@ export class Car {
       this.steer = approach(this.steer, clamp(inp.angle, -MAX_STEER, MAX_STEER), dt * 1.9);
       return;
     }
-    const h = 1 - (1 - this.aids.steer) ** 2, flow = u > 3 ? Math.atan2(v + this.spinRate * FRONT, u) : 0;
+    const hand = (this.hand = wheel(this.hand, inp.steer, dt, 1.8)), h = 1 - (1 - this.aids.steer) ** 3, flow = u > 3 ? Math.atan2(v + this.spinRate * FRONT, u) : 0;
     const slow = clamp01((u - 4) / 9);
-    const plain = inp.steer * (0.05 + 0.31 / (1 + (u / 17) ** 2));
+    const plain = hand * (0.05 + 0.31 / (1 + (u / 17) ** 2));
     // Turning faster than the path bends means the tail is on its way round: the front gives back as much as that takes
     const swing = this.spinRate - (this.gx * G) / Math.max(8, u);
-    const helped = flow * 0.94 + clamp(inp.steer * PEAK_ANGLE * 1.02 - swing * CATCH, -PEAK_ANGLE, PEAK_ANGLE * 1.02);
+    // Hands coming straight mean the car is to go straight: what turning is left is taken out, not coasted out
+    const straighten = this.spinRate * STRAIGHTEN * (1 - Math.min(1, Math.abs(inp.steer) * 1.4));
+    const helped = flow * 0.94 + clamp(hand * PEAK_ANGLE * 1.02 - swing * CATCH - straighten, -PEAK_ANGLE, PEAK_ANGLE * 1.02);
     const want = clamp(lerp(plain, helped, h * slow), -MAX_STEER, MAX_STEER);
-    const rate = lerp(1.7, 0.75, clamp01(u / 70));
+    const rate = lerp(2.2, 1.1, clamp01(u / 70));
     this.steer = approach(this.steer, want, dt * (Math.abs(want) < Math.abs(this.steer) || h > 0.5 ? rate * 1.6 : rate));
   }
 
